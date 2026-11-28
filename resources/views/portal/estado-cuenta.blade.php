@@ -508,36 +508,88 @@
                 </div>
             @endif
 
+            @php
+                $recargoSobreSaldo  = (float) ($cargo['recargo_sobre_saldo'] ?? 0);
+                $totalAPagarHoy     = $cargo['saldo_pendiente'] + $recargoSobreSaldo;
+                // tieneRecargoPendiente: solo para cargos sin ningún pago previo (recargo proyectado)
+                $tieneRecargoPendiente = $cargo['monto_cobrado'] == 0
+                                      && $cargo['recargo_aplicado'] > 0
+                                      && $cargo['saldo_pendiente'] > 0;
+                $basesinRecargo     = $cargo['monto_neto'] - $cargo['recargo_aplicado'];
+                $yaVencio           = !$esPagado && $cargo['fecha_vencimiento'] && now()->isAfter($cargo['fecha_vencimiento']);
+            @endphp
+
             {{-- Montos --}}
             <div class="ec-cargo-montos">
+                {{-- A pagar: desglose para cargos sin ningún pago (recargo proyectado) --}}
                 <div class="ec-monto">
                     <div class="ec-monto-label">{{ $esProyectado ? 'A pagar (est.)' : 'A pagar' }}</div>
-                    <div class="ec-monto-valor">${{ number_format($cargo['monto_neto'], 2) }}</div>
+                    @if ($tieneRecargoPendiente)
+                        <div style="font-size:12px;color:#4a5568;margin-bottom:2px;">
+                            ${{ number_format($basesinRecargo, 2) }}
+                        </div>
+                        <div style="font-size:11px;color:#b91c1c;font-weight:700;margin-bottom:3px;">
+                            <i class="fa fa-plus-circle"></i> ${{ number_format($cargo['recargo_aplicado'], 2) }} recargo
+                        </div>
+                        <div style="border-top:1px dashed #e4eaf0;padding-top:3px;">
+                            <div class="ec-monto-valor" style="color:#b91c1c;">
+                                ${{ number_format($cargo['monto_neto'], 2) }}
+                            </div>
+                        </div>
+                    @else
+                        <div class="ec-monto-valor">${{ number_format($cargo['monto_neto'], 2) }}</div>
+                    @endif
                 </div>
+
+                {{-- Cobrado + fecha de pago --}}
                 <div class="ec-monto">
                     <div class="ec-monto-label">Cobrado</div>
                     <div class="ec-monto-valor" style="color:#00875a;">${{ number_format($cargo['monto_cobrado'], 2) }}</div>
+                    @if ($cargo['fecha_pago'])
+                        <div style="font-size:10px;color:#9aa5b4;margin-top:3px;">
+                            {{ \Carbon\Carbon::parse($cargo['fecha_pago'])->format('d/m/Y') }}
+                        </div>
+                    @endif
                 </div>
+
+                {{-- Por pagar: desglose saldo base + recargo acumulado sobre el saldo --}}
                 <div class="ec-monto">
                     <div class="ec-monto-label">Por pagar</div>
-                    <div class="ec-monto-valor" style="color:{{ $cargo['saldo_pendiente'] > 0 ? '#b91c1c' : '#00875a' }};">
-                        ${{ number_format($cargo['saldo_pendiente'], 2) }}
-                    </div>
+                    @if ($recargoSobreSaldo > 0)
+                        <div style="font-size:12px;color:#4a5568;margin-bottom:2px;">
+                            ${{ number_format($cargo['saldo_pendiente'], 2) }}
+                        </div>
+                        <div style="font-size:11px;color:#b91c1c;font-weight:700;margin-bottom:3px;">
+                            <i class="fa fa-plus-circle"></i> ${{ number_format($recargoSobreSaldo, 2) }} recargo
+                        </div>
+                        <div style="border-top:1px dashed #fee2e2;padding-top:3px;">
+                            <div class="ec-monto-valor" style="color:#b91c1c;">
+                                ${{ number_format($totalAPagarHoy, 2) }}
+                            </div>
+                        </div>
+                    @else
+                        <div class="ec-monto-valor" style="color:{{ $cargo['saldo_pendiente'] > 0 ? '#b91c1c' : '#00875a' }};">
+                            ${{ number_format($cargo['saldo_pendiente'], 2) }}
+                        </div>
+                    @endif
                 </div>
             </div>
 
             {{-- Fecha de vencimiento --}}
             @if ($cargo['fecha_vencimiento'])
                 <div class="ec-vencimiento">
-                    <i class="fa fa-calendar{{ $esPagado ? '-check-o' : '-times-o' }}"
-                       style="color:{{ $esPagado ? '#00875a' : ($cargo['saldo_pendiente'] > 0 ? '#b91c1c' : '#9aa5b4') }};"></i>
+                    <i class="fa fa-calendar{{ $esPagado ? '-check-o' : ($yaVencio ? '-times-o' : '-o') }}"
+                       style="color:{{ $esPagado ? '#00875a' : ($yaVencio ? '#b91c1c' : '#9aa5b4') }};"></i>
                     @if ($esPagado)
                         Vencimiento: {{ $cargo['fecha_vencimiento']->format('d/m/Y') }} — <strong style="color:#00875a;">Liquidado</strong>
+                    @elseif ($yaVencio)
+                        Venció el <strong style="color:#b91c1c;">{{ $cargo['fecha_vencimiento']->format('d \d\e F \d\e Y') }}</strong>
                     @else
                         Vence el <strong>{{ $cargo['fecha_vencimiento']->format('d \d\e F \d\e Y') }}</strong>
                     @endif
                 </div>
             @endif
+
 
         </div>
     @empty
@@ -558,6 +610,13 @@
 
 @push('scripts')
 <script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (window.location.hash === '#pendiente') {
+        var btn = document.querySelector('.ec-filtro-btn[onclick*="pendiente"]');
+        if (btn) filtrarCargos('pendiente', btn);
+    }
+});
+
 function filtrarCargos(grupo, btnEl) {
     // Actualizar botones activos
     document.querySelectorAll('.ec-filtro-btn').forEach(function(btn) {
