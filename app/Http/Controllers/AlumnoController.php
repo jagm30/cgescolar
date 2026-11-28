@@ -74,13 +74,7 @@ class AlumnoController extends Controller
                 ->where('ciclo_id', $cicloId)
                 ->where('grupo_id', $request->grupo_id)
             ))
-            ->when($request->filled('buscar'), fn ($q) => $q->where(fn ($q) => $q
-                ->where('nombre', 'like', "%{$request->buscar}%")
-                ->orWhere('ap_paterno', 'like', "%{$request->buscar}%")
-                ->orWhere('ap_materno', 'like', "%{$request->buscar}%")
-                ->orWhere('matricula', 'like', "%{$request->buscar}%")
-                ->orWhere('curp', 'like', "%{$request->buscar}%")
-            ))
+            ->when($request->filled('buscar'), fn ($q) => $q->busqueda($request->buscar))
             ->when(true, function ($q) use ($request, $cicloId) {
                 $sort = $request->get('sort', 'nombre');
                 $dir  = $request->get('dir') === 'desc' ? 'desc' : 'asc';
@@ -738,13 +732,7 @@ class AlumnoController extends Controller
                 ->where('ciclo_id', $cicloId)
                 ->where('grupo_id', $request->grupo_id)
             ))
-            ->when($request->filled('buscar'), fn ($q) => $q->where(fn ($q) => $q
-                ->where('nombre', 'like', "%{$request->buscar}%")
-                ->orWhere('ap_paterno', 'like', "%{$request->buscar}%")
-                ->orWhere('ap_materno', 'like', "%{$request->buscar}%")
-                ->orWhere('matricula', 'like', "%{$request->buscar}%")
-                ->orWhere('curp', 'like', "%{$request->buscar}%")
-            ))
+            ->when($request->filled('buscar'), fn ($q) => $q->busqueda($request->buscar))
             ->orderByRaw('DAY(fecha_nacimiento)')
             ->orderBy('ap_paterno')
             ->get();

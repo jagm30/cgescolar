@@ -955,6 +955,7 @@ $(function() {
 
             var mostrar = filtro === 'todos'
                 || estado === filtro
+                || (filtro === 'vencido' && estado === 'parcial_vencido')
                 || (filtro === 'parcial' && estado === 'parcial_vencido')
                 || (filtro === 'pagado' && estado === 'condonado');
 

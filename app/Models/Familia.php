@@ -36,6 +36,38 @@ class Familia extends Model
             ->count();
     }
 
+    // ── Scopes ──────────────────────────────────────────
+
+    /**
+     * Búsqueda multi-palabra sobre la familia, sus alumnos y sus contactos.
+     * Cada palabra debe aparecer en alguno de los campos de cualquiera de los tres.
+     */
+    public function scopeBusqueda($query, string $termino)
+    {
+        $palabras = array_filter(explode(' ', trim($termino)));
+
+        foreach ($palabras as $palabra) {
+            $like = "%{$palabra}%";
+            $query->where(fn ($q) => $q
+                ->where('apellido_familia', 'like', $like)
+                ->orWhereHas('alumnos', fn ($q) => $q
+                    ->where('nombre',      'like', $like)
+                    ->orWhere('ap_paterno', 'like', $like)
+                    ->orWhere('ap_materno', 'like', $like)
+                    ->orWhere('matricula',  'like', $like)
+                )
+                ->orWhereHas('contactos', fn ($q) => $q
+                    ->where('nombre',           'like', $like)
+                    ->orWhere('ap_paterno',       'like', $like)
+                    ->orWhere('ap_materno',       'like', $like)
+                    ->orWhere('telefono_celular', 'like', $like)
+                )
+            );
+        }
+
+        return $query;
+    }
+
     // ── Relaciones ───────────────────────────────────────
 
     public function alumnos(): HasMany

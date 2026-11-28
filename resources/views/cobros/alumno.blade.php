@@ -1509,10 +1509,8 @@ $(function() {
 
     function sugerirMonto() {
         var total = obtenerTotal();
-        if (total <= 0 || $('#monto-entregado').val()) return;
-        var billetes = [20, 50, 100, 200, 500, 1000];
-        var sugerido = billetes.find(function(b) { return b >= total; }) || total;
-        $('#monto-entregado').val(sugerido.toFixed(2));
+        if (total <= 0) return;
+        $('#monto-entregado').val(total.toFixed(2));
     }
 
     function calcularCambio() {

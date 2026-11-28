@@ -54,6 +54,29 @@ class Prospecto extends Model
         return $query->where('etapa', $etapa);
     }
 
+    /**
+     * Búsqueda por nombre sin importar el orden de las palabras.
+     * Cada palabra debe aparecer en alguno de los campos de nombre del prospecto
+     * o del contacto/teléfono.
+     */
+    public function scopeBusqueda($query, string $termino)
+    {
+        $palabras = array_filter(explode(' ', trim($termino)));
+
+        foreach ($palabras as $palabra) {
+            $like = "%{$palabra}%";
+            $query->where(fn ($q) => $q
+                ->where('nombre',            'like', $like)
+                ->orWhere('ap_paterno',       'like', $like)
+                ->orWhere('ap_materno',       'like', $like)
+                ->orWhere('contacto_nombre',  'like', $like)
+                ->orWhere('contacto_telefono','like', $like)
+            );
+        }
+
+        return $query;
+    }
+
     // ── Helpers ──────────────────────────────────────────
 
     public function estaInscrito(): bool

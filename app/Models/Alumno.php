@@ -52,6 +52,29 @@ class Alumno extends Model
         return $query->where('estado', 'activo');
     }
 
+    /**
+     * Búsqueda por nombre sin importar el orden de las palabras.
+     * Cada palabra del término debe aparecer en alguno de los campos
+     * nombre, ap_paterno o ap_materno, o bien en matricula/curp.
+     */
+    public function scopeBusqueda($query, string $termino)
+    {
+        $palabras = array_filter(explode(' ', trim($termino)));
+
+        foreach ($palabras as $palabra) {
+            $like = "%{$palabra}%";
+            $query->where(fn ($q) => $q
+                ->where('nombre',     'like', $like)
+                ->orWhere('ap_paterno', 'like', $like)
+                ->orWhere('ap_materno', 'like', $like)
+                ->orWhere('matricula',  'like', $like)
+                ->orWhere('curp',       'like', $like)
+            );
+        }
+
+        return $query;
+    }
+
     // ── Helpers ──────────────────────────────────────────
 
     public function getNombreCompletoAttribute(): string
