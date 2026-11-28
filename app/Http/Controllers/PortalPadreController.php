@@ -261,7 +261,7 @@ class PortalPadreController extends Controller
         $cargos = Cargo::with([
             'concepto',
             'inscripcion:id,ciclo_id',
-            'detallesPagosVigentes',
+            'detallesPagosVigentes.pago:id,fecha_pago',
             'descuentos',
             // Solo condonaciones activas (filtra las canceladas)
             'condonacionDetalles' => fn ($q) => $q->whereHas(
@@ -331,6 +331,16 @@ class PortalPadreController extends Controller
                     - $condonacion
                     + $recargoAplicado);
 
+                $saldoBase = max(0.0, $montoNeto - $montoCobrado);
+
+                // Para cargos parcialmente pagados y vencidos: proyectar el recargo
+                // adicional que se acumula sobre el saldo base aún no cubierto.
+                // Distinto de $recargoAplicado, que es el recargo ya cobrado en abonos anteriores.
+                $recargoSobreSaldo = 0.0;
+                if ($hasPagos && $saldoBase > 0 && $hoy->gt($cargo->fecha_vencimiento) && $cargo->asignacion?->plan) {
+                    [, $recargoSobreSaldo] = $service->calcularPoliticaCargo($cargo, $saldoBase, true, $hoy);
+                }
+
                 return [
                     'id' => $cargo->id,
                     'concepto' => $cargo->concepto->nombre,
@@ -339,11 +349,15 @@ class PortalPadreController extends Controller
                     'monto_original' => $cargo->monto_original,
                     'monto_neto' => $montoNeto,
                     'monto_cobrado' => $montoCobrado,
-                    'saldo_pendiente' => max(0.0, $montoNeto - $montoCobrado),
+                    'saldo_pendiente' => $saldoBase,
+                    'recargo_sobre_saldo' => $recargoSobreSaldo,
                     'estado' => $hasPagos || $esCondonado
                         ? $cargo->estado_real
                         : ($hoy->gt($cargo->fecha_vencimiento) ? 'vencido' : 'pendiente'),
                     'fecha_vencimiento' => $cargo->fecha_vencimiento,
+                    'fecha_pago' => $hasPagos
+                        ? $cargo->detallesPagosVigentes->sortByDesc('id')->first()?->pago?->fecha_pago
+                        : null,
                     'puede_facturar' => $hasPagos,
                     'descuento_beca' => $descuentoBeca,
                     'descuento_pronto_pago' => $descuentoProntoPago,
@@ -354,7 +368,7 @@ class PortalPadreController extends Controller
             });
 
         $totalCobrado = $cargos->sum('monto_cobrado');
-        $totalPendiente = $cargos->sum('saldo_pendiente');
+        $totalPendiente = $cargos->sum('saldo_pendiente') + $cargos->sum('recargo_sobre_saldo');
 
         $resumen = [
             'total_cargado' => $totalCobrado + $totalPendiente,
@@ -1139,43 +1153,56 @@ class PortalPadreController extends Controller
         $alumnoIds = $alumnos->pluck('id');
 
         $cargos = Cargo::query()
-            ->with(['detallesPagosVigentes', 'condonacionDetalles'])
+            ->with(['detallesPagosVigentes', 'inscripcion:id,alumno_id'])
             ->whereHas('inscripcion', fn ($query) => $query->whereIn('alumno_id', $alumnoIds))
             ->get();
 
-        $totalCobrado = 0.0;
+        $totalCobrado   = 0.0;
         $totalPendiente = 0.0;
-        $totalVencido = 0.0;
-        $vencidos = 0;
+        $totalVencido   = 0.0;
+        $vencidos       = 0;
+        $vencidosPorAlumno = [];   // [alumno_id => ['count' => n, 'monto' => x]]
 
         foreach ($cargos as $cargo) {
-            $descuentos = (float) $cargo->detallesPagosVigentes->sum('descuento_beca')
-                         + (float) $cargo->detallesPagosVigentes->sum('descuento_pronto_pago')
-                         + (float) $cargo->detallesPagosVigentes->sum('descuento_otros');
-            $recargo = (float) $cargo->detallesPagosVigentes->sum('recargo_aplicado');
-            $condonacion = (float) $cargo->condonacionDetalles->sum('monto_aplicado');
-            $cobrado = (float) $cargo->detallesPagosVigentes->sum('monto_final');
+            // monto_abonado ya incorpora beca, pronto pago, condonación y recargo al momento
+            // del cobro. Usarlo directamente evita el doble conteo que producía neto negativo.
+            $saldoAbonado = (float) $cargo->detallesPagosVigentes->sum('monto_abonado');
+            $cobrado      = $saldoAbonado;
+            $pendiente    = max(0.0, (float) $cargo->monto_original - $saldoAbonado);
 
-            $neto = $cargo->monto_original - $descuentos - $condonacion + $recargo;
-            $pendiente = max(0.0, $neto - $cobrado);
-
-            $totalCobrado += $cobrado;
+            $totalCobrado   += $cobrado;
             $totalPendiente += $pendiente;
 
             if (str_contains($cargo->estado_real, 'vencido')) {
                 $vencidos++;
                 $totalVencido += $pendiente;
+
+                $aid = $cargo->inscripcion->alumno_id;
+                $vencidosPorAlumno[$aid] ??= ['count' => 0, 'monto' => 0.0];
+                $vencidosPorAlumno[$aid]['count']++;
+                $vencidosPorAlumno[$aid]['monto'] += $pendiente;
             }
         }
 
+        $alumnosConVencidos = $alumnos
+            ->filter(fn (Alumno $a) => isset($vencidosPorAlumno[$a->id]))
+            ->map(fn (Alumno $a) => [
+                'id'              => $a->id,
+                'nombre'          => $a->nombre_completo,
+                'cargos_vencidos' => $vencidosPorAlumno[$a->id]['count'],
+                'total_vencido'   => $vencidosPorAlumno[$a->id]['monto'],
+            ])
+            ->values();
+
         return [
-            'hijos' => $alumnos->count(),
-            'inscritos' => $alumnos->filter(fn (Alumno $alumno) => $alumno->inscripciones->where('activo', true)->isNotEmpty())->count(),
-            'total_cargado' => $totalCobrado + $totalPendiente,
-            'total_pagado' => $totalCobrado,
-            'total_pendiente' => $totalPendiente,
-            'total_vencido' => $totalVencido,
-            'cargos_vencidos' => $vencidos,
+            'hijos'               => $alumnos->count(),
+            'inscritos'           => $alumnos->filter(fn (Alumno $alumno) => $alumno->inscripciones->where('activo', true)->isNotEmpty())->count(),
+            'total_cargado'       => $totalCobrado + $totalPendiente,
+            'total_pagado'        => $totalCobrado,
+            'total_pendiente'     => $totalPendiente,
+            'total_vencido'       => $totalVencido,
+            'cargos_vencidos'     => $vencidos,
+            'alumnos_con_vencidos' => $alumnosConVencidos,
         ];
     }
 }

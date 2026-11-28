@@ -366,4 +366,119 @@
         @csrf
     </form>
 
+    {{-- ── Modal de cargos vencidos ── --}}
+    @if ($resumen['cargos_vencidos'] > 0)
+    <div id="modal-vencidos"
+         style="display:none;position:fixed;inset:0;z-index:9999;
+                background:rgba(0,0,0,.55);
+                align-items:center;justify-content:center;padding:16px;">
+        <div style="background:#fff;border-radius:16px;width:100%;max-width:420px;
+                    box-shadow:0 20px 60px rgba(0,0,0,.25);overflow:hidden;
+                    animation:slideUp .25s ease;">
+
+            {{-- Cabecera roja --}}
+            <div style="background:linear-gradient(135deg,#b91c1c,#ef4444);
+                        padding:20px 20px 16px;color:#fff;">
+                <div style="display:flex;align-items:center;gap:12px;">
+                    <div style="width:44px;height:44px;border-radius:50%;
+                                background:rgba(255,255,255,.2);flex-shrink:0;
+                                display:flex;align-items:center;justify-content:center;">
+                        <i class="fa fa-exclamation-triangle" style="font-size:20px;"></i>
+                    </div>
+                    <div>
+                        <div style="font-size:17px;font-weight:800;line-height:1.2;">
+                            Tienes cargos vencidos
+                        </div>
+                        <div style="font-size:12px;color:rgba(255,255,255,.8);margin-top:2px;">
+                            {{ $resumen['cargos_vencidos'] }} cargo(s) · ${{ number_format($resumen['total_vencido'], 2) }} pendiente
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Cuerpo: lista de alumnos --}}
+            <div style="padding:16px 20px;">
+                <p style="font-size:13px;color:#4a5568;margin:0 0 14px;">
+                    Los siguientes alumnos tienen pagos vencidos. Te recomendamos regularizar
+                    tu situación a la brevedad para evitar recargos adicionales.
+                </p>
+
+                @foreach ($resumen['alumnos_con_vencidos'] as $av)
+                <a href="{{ route('portal.estado-cuenta', $av['id']) }}#pendiente"
+                   style="display:flex;align-items:center;justify-content:space-between;
+                          gap:12px;padding:11px 14px;border-radius:10px;
+                          border:1px solid #fee2e2;background:#fff5f5;
+                          text-decoration:none;margin-bottom:8px;
+                          transition:background .15s;"
+                   onmouseover="this.style.background='#fee2e2'"
+                   onmouseout="this.style.background='#fff5f5'">
+                    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                        <div style="width:36px;height:36px;border-radius:50%;flex-shrink:0;
+                                    background:#fecaca;color:#b91c1c;
+                                    display:flex;align-items:center;justify-content:center;">
+                            <i class="fa fa-user" style="font-size:15px;"></i>
+                        </div>
+                        <div style="min-width:0;">
+                            <div style="font-size:13px;font-weight:700;color:#1a2634;
+                                        white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                                {{ $av['nombre'] }}
+                            </div>
+                            <div style="font-size:11px;color:#b91c1c;margin-top:1px;">
+                                {{ $av['cargos_vencidos'] }} cargo(s) vencido(s)
+                            </div>
+                        </div>
+                    </div>
+                    <div style="text-align:right;flex-shrink:0;">
+                        <div style="font-size:14px;font-weight:800;color:#b91c1c;">
+                            ${{ number_format($av['total_vencido'], 2) }}
+                        </div>
+                        <div style="font-size:10px;color:#9aa5b4;margin-top:1px;">
+                            Ver detalle <i class="fa fa-chevron-right"></i>
+                        </div>
+                    </div>
+                </a>
+                @endforeach
+            </div>
+
+            {{-- Pie --}}
+            <div style="padding:0 20px 20px;">
+                <button onclick="cerrarModalVencidos()"
+                        style="width:100%;padding:12px;border-radius:10px;
+                               border:1px solid #e4eaf0;background:#f8fafc;
+                               font-size:13px;font-weight:700;color:#4a5568;
+                               cursor:pointer;">
+                    Revisar más tarde
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <style>
+        @keyframes slideUp {
+            from { opacity:0; transform:translateY(20px); }
+            to   { opacity:1; transform:translateY(0); }
+        }
+    </style>
+    @endif
+
 @endsection
+
+@push('scripts')
+@if ($resumen['cargos_vencidos'] > 0)
+<script>
+function cerrarModalVencidos() {
+    document.getElementById('modal-vencidos').style.display = 'none';
+}
+
+(function () {
+    var modal = document.getElementById('modal-vencidos');
+    if (!modal) return;
+    modal.style.display = 'flex';
+    // Cerrar al hacer clic en el fondo oscuro
+    modal.addEventListener('click', function (e) {
+        if (e.target === modal) cerrarModalVencidos();
+    });
+})();
+</script>
+@endif
+@endpush
