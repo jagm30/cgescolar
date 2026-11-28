@@ -38,13 +38,8 @@ class CobrosController extends Controller
                     ->orderByRaw('grupo_id IS NULL')
                     ->with('grupo.grado.nivel', 'ciclo'),
             ])
-                ->where(fn ($q) => $q
-                    ->where('nombre', 'like', "%{$busqueda}%")
-                    ->orWhere('ap_paterno', 'like', "%{$busqueda}%")
-                    ->orWhere('matricula', 'like', "%{$busqueda}%")
-                    ->orWhere('curp', 'like', "%{$busqueda}%")
-                )
-                ->where('estado', 'activo')
+                ->busqueda($busqueda)
+                ->activo()
                 ->limit(10)
                 ->get()
             : collect();
@@ -185,12 +180,8 @@ class CobrosController extends Controller
                 ->with('grupo.grado.nivel')
                 ->orderByDesc('id'),
         ])
-            ->where(fn ($query) => $query
-                ->where('nombre', 'like', "%{$q}%")
-                ->orWhere('ap_paterno', 'like', "%{$q}%")
-                ->orWhere('matricula', 'like', "%{$q}%")
-            )
-            ->where('estado', 'activo')
+            ->busqueda($q)
+            ->activo()
             ->limit(8)
             ->get()
             ->map(function ($a) {

@@ -36,13 +36,7 @@ class ProspectoController extends Controller
             ->where('ciclo_id', $cicloId)
             ->when($request->filled('etapa'), fn ($q) => $q->where('etapa', $request->etapa))
             ->when($request->filled('en_proceso'), fn ($q) => $q->enProceso())
-            ->when($request->filled('buscar'), fn ($q) => $q->where(function ($q) use ($request) {
-                $q->where('nombre', 'like', "%{$request->buscar}%")
-                    ->orWhere('ap_paterno', 'like', "%{$request->buscar}%")
-                    ->orWhere('ap_materno', 'like', "%{$request->buscar}%")
-                    ->orWhere('contacto_nombre', 'like', "%{$request->buscar}%")
-                    ->orWhere('contacto_telefono', 'like', "%{$request->buscar}%");
-            }))
+            ->when($request->filled('buscar'), fn ($q) => $q->busqueda($request->buscar))
             ->when(true, function ($q) use ($request) {
                 $dir = $request->get('dir') === 'asc' ? 'asc' : 'desc';
 

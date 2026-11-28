@@ -8,7 +8,6 @@ use App\Models\ConceptoCobro;
 use App\Models\Inscripcion;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\View\View;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
@@ -136,7 +135,7 @@ class ReporteDeudoresController extends Controller
             ->where('ciclo_id', $this->cicloId($request))
             ->where('activo', true)
             ->whereHas('cargos', fn ($q) => $cargoFilter($q))
-            ->when($buscar !== '', fn ($q) => $q->whereHas('alumno', fn ($a) => $this->filtrarPorNombre($a, $buscar)))
+            ->when($buscar !== '', fn ($q) => $q->whereHas('alumno', fn ($a) => $a->busqueda($buscar)))
             ->get()
             ->filter(fn ($ins) => $ins->cargos->isNotEmpty())   // descartar si no quedó ningún cargo tras el filtro
             ->map(fn (Inscripcion $ins) => $this->resumirDeudor($ins))
@@ -172,23 +171,7 @@ class ReporteDeudoresController extends Controller
         return $request->filled('concepto_id') ? (int) $request->get('concepto_id') : null;
     }
 
-    /**
-     * Restringe la consulta de alumnos a los que coincidan con cada palabra buscada
-     * en apellido paterno, apellido materno o nombre(s).
-     */
-    private function filtrarPorNombre(Builder $query, string $buscar): Builder
-    {
-        foreach (preg_split('/\s+/', $buscar) as $palabra) {
-            $query->where(fn ($q) => $q
-                ->where('ap_paterno', 'like', "%{$palabra}%")
-                ->orWhere('ap_materno', 'like', "%{$palabra}%")
-                ->orWhere('nombre', 'like', "%{$palabra}%"));
-        }
-
-        return $query;
-    }
-
-    /**
+/**
      * Construye el resumen de adeudo de una inscripción, con el desglose de cada cargo.
      *
      * @return array<string, mixed>

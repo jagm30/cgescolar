@@ -38,19 +38,7 @@ class FamiliaController extends Controller
                 'alumnos' => fn ($q) => $q->orderBy('ap_paterno'),
                 'contactos', 
             ])
-            ->when($request->filled('q'), fn ($query) => $query->where(fn ($q) => $q
-                ->where('apellido_familia', 'like', "%{$request->q}%")
-                ->orWhereHas('alumnos', fn ($q) => $q
-                    ->where('nombre', 'like', "%{$request->q}%")
-                    ->orWhere('ap_paterno', 'like', "%{$request->q}%")
-                    ->orWhere('matricula', 'like', "%{$request->q}%")
-                )
-                ->orWhereHas('contactos', fn ($q) => $q
-                    ->where('nombre', 'like', "%{$request->q}%")
-                    ->orWhere('ap_paterno', 'like', "%{$request->q}%")
-                    ->orWhere('telefono_celular', 'like', "%{$request->q}%")
-                )
-            ))
+            ->when($request->filled('q'), fn ($query) => $query->busqueda($request->q))
             ->when($request->filled('activo'), fn ($q) => $q->where('activo', $request->boolean('activo')))
             ->orderBy('apellido_familia')
             ->paginate(20)
