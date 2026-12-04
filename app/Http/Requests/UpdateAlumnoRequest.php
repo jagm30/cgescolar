@@ -17,6 +17,8 @@ class UpdateAlumnoRequest extends FormRequest
         $alumnoId = $this->route('alumno');
 
         return [
+            'matricula' => ['sometimes', 'required', 'string', 'max:50',
+                Rule::unique('alumno', 'matricula')->ignore($alumnoId)],
             'nombre' => ['sometimes', 'required', 'string', 'max:100'],
             'ap_paterno' => ['sometimes', 'required', 'string', 'max:100'],
             'ap_materno' => ['nullable', 'string', 'max:100'],
@@ -48,6 +50,9 @@ class UpdateAlumnoRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'matricula.required' => 'La matrícula es obligatoria.',
+            'matricula.unique' => 'Ya existe otro alumno registrado con esta matrícula.',
+            'matricula.max' => 'La matrícula no puede exceder 50 caracteres.',
             'curp.unique' => 'Ya existe otro alumno registrado con esta CURP.',
             'curp.size' => 'La CURP debe tener exactamente 18 caracteres.',
             'estado.in' => 'El estado debe ser: activo, baja_temporal, baja_definitiva o egresado.',
