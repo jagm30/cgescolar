@@ -248,8 +248,13 @@
                     <div class="col-md-6">
                         <div class="form-group">
                             <label>Matrícula</label>
-                            <input type="text" class="form-control" value="{{ $alumno->matricula }}" disabled>
-                            <span class="help-block" style="font-size:11px;">No se puede modificar.</span>
+                            <input type="text" name="matricula" class="form-control" maxlength="50" required
+                                value="{{ old('matricula', $alumno->matricula) }}">
+                            <span class="help-block" style="font-size:11px;">Puede capturar la matrícula oficial de la SEP.</span>
+                            @error('matricula')
+                                <span class="help-block text-red"><i class="fa fa-exclamation-circle"></i>
+                                    {{ $message }}</span>
+                            @enderror
                         </div>
                     </div>
                 </div>

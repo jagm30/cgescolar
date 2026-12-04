@@ -612,7 +612,22 @@
         <div>
             <div class="alm-hero-nombre">{{ $alumno->nombre }}</div>
             <div class="alm-hero-apellidos">{{ $alumno->ap_paterno }} {{ $alumno->ap_materno }}</div>
-            <span class="alm-hero-matricula">{{ $alumno->matricula }}</span>
+            <div id="matricula-vista" style="display:flex;align-items:center;gap:6px;">
+                <span class="alm-hero-matricula" id="matricula-texto">{{ $alumno->matricula }}</span>
+                <a href="#" id="btn-editar-matricula" title="Editar matrícula (oficial SEP)"
+                    style="color:rgba(255,255,255,.85);font-size:12px;margin-top:4px;">
+                    <i class="fa fa-pencil"></i>
+                </a>
+            </div>
+            <form id="form-matricula" style="display:none;margin-top:4px;gap:4px;align-items:center;">
+                <input type="text" id="input-matricula" class="form-control input-sm" maxlength="50"
+                    value="{{ $alumno->matricula }}" style="width:170px;font-family:monospace;">
+                <button type="submit" class="btn btn-sm btn-success" title="Guardar"><i class="fa fa-check"></i></button>
+                <button type="button" class="btn btn-sm btn-default" id="btn-cancelar-matricula" title="Cancelar"><i class="fa fa-times"></i></button>
+            </form>
+            <div id="matricula-error"
+                style="display:none;color:#fff;background:rgba(221,75,57,.85);font-size:11px;padding:2px 8px;border-radius:6px;margin-top:4px;">
+            </div>
             <div class="alm-hero-estado" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
                 <span
                     style="background:{{ $estadoBadge['bg'] }};color:{{ $estadoBadge['color'] }};
@@ -1909,6 +1924,46 @@
 <script>
     document.getElementById('chkAccion')?.addEventListener('change', function () {
         document.getElementById('grupoAccion').style.display = this.checked ? 'block' : 'none';
+    });
+
+    $('#btn-editar-matricula').on('click', function (e) {
+        e.preventDefault();
+        $('#matricula-vista').hide();
+        $('#form-matricula').css('display', 'flex');
+        $('#input-matricula').val($('#matricula-texto').text().trim()).focus().select();
+    });
+
+    $('#btn-cancelar-matricula').on('click', function () {
+        $('#form-matricula').hide();
+        $('#matricula-error').hide();
+        $('#matricula-vista').css('display', 'flex');
+    });
+
+    $('#form-matricula').on('submit', function (e) {
+        e.preventDefault();
+        $('#matricula-error').hide();
+
+        $.ajax({
+            url: '{{ route('alumnos.update', $alumno->id) }}',
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+            data: {
+                _method: 'PUT',
+                _token: $('meta[name="csrf-token"]').attr('content'),
+                matricula: $('#input-matricula').val().trim()
+            },
+            success: function (res) {
+                $('#matricula-texto').text(res.alumno.matricula);
+                $('#btn-cancelar-matricula').trigger('click');
+            },
+            error: function (xhr) {
+                var errores = xhr.responseJSON && xhr.responseJSON.errors;
+                var msg = errores && errores.matricula
+                    ? errores.matricula[0]
+                    : 'No se pudo actualizar la matrícula.';
+                $('#matricula-error').text(msg).show();
+            }
+        });
     });
 
     $(document).on('click', '.btn-eliminar-alumno-show', function() {
