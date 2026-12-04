@@ -236,10 +236,21 @@
             </td>
         </tr>
         <tr>
-            <th>Grado</th>
-            <td>{{ $grado?->numero ?? '—' }}</td>
-            <th>Grupo</th>
-            <td>{{ $grupo?->nombre ?? '—' }}</td>
+            <td colspan="4" style="padding: 0; border: 0;">
+                <table class="info-table" style="margin-bottom: 0;">
+                    <tr>
+                        {{-- Anchos calculados para que "Grado" quede alineado con "Matrícula" (inicia en 58%) --}}
+                        <th style="width: 13%;">Sección</th>
+                        <td style="width: 17%;">{{ $grado?->nivel?->nombre ?? '—' }}</td>
+                        <th style="width: 10%;">REVOE</th>
+                        <td style="width: 18%;">{{ $grado?->nivel?->revoe ?? '—' }}</td>
+                        <th style="width: 13%;">Grado</th>
+                        <td style="width: 6%; text-align: center;">{{ $grado?->numero ? $grado->numero . '°' : '—' }}</td>
+                        <th style="width: 10%;">Grupo</th>
+                        <td style="width: 13%;">{{ $grupo?->nombre ?? '—' }}</td>
+                    </tr>
+                </table>
+            </td>
         </tr>
         <tr>
             <th>Forma de Pago</th>

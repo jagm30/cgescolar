@@ -329,8 +329,8 @@ class CobrosController extends Controller
         return Pago::with([
             'detalles.cargo.concepto',
             'detalles.cargo.inscripcion.alumno',
-            'detalles.cargo.inscripcion.grupo.grado',
-            'detalles.cargo.asignacion.grupo.grado',
+            'detalles.cargo.inscripcion.grupo.grado.nivel',
+            'detalles.cargo.asignacion.grupo.grado.nivel',
             'detalles.cargo.asignacion.plan',
             'cajero',
         ])->findOrFail($pagoId);
@@ -365,14 +365,14 @@ class CobrosController extends Controller
             return null;
         }
 
-        $inscripcion = Inscripcion::with('grupo.grado')
+        $inscripcion = Inscripcion::with('grupo.grado.nivel')
             ->where('alumno_id', $alumnoId)
             ->where('ciclo_id', $cicloId)
             ->whereNotNull('grupo_id')
             ->where('tipo', TipoInscripcion::Regular)
             ->latest('id')
             ->first()
-            ?? Inscripcion::with('grupo.grado')
+            ?? Inscripcion::with('grupo.grado.nivel')
                 ->where('alumno_id', $alumnoId)
                 ->where('ciclo_id', $cicloId)
                 ->whereNotNull('grupo_id')
