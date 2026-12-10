@@ -111,10 +111,14 @@ Route::middleware(['auth', 'force.json.on.ajax'])->group(function () {
     Route::resource('grupos', GrupoController::class)
         ->middleware('rol:administrador,director_seccion')
         ->only(['edit', 'update']);
-    // Creación, alta y eliminación: solo administrador
+    // Creación y alta: administrador, caja y director de sección
+    Route::resource('grupos', GrupoController::class)
+        ->middleware('rol:administrador,caja,director_seccion')
+        ->only(['create', 'store']);
+    // Eliminación: solo administrador
     Route::resource('grupos', GrupoController::class)
         ->middleware('rol:administrador')
-        ->only(['create', 'store', 'destroy']);
+        ->only(['destroy']);
     Route::patch('grupos/{grupo}/status', [GrupoController::class, 'toggleStatus'])
         ->middleware('rol:administrador,director_seccion')
         ->name('grupos.status');
