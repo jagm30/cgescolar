@@ -15,6 +15,7 @@ use App\Models\Inscripcion;
 use App\Models\Pago;
 use App\Models\PagoDetalle;
 use App\Models\RazonSocialContacto;
+use App\Services\CargoService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -543,7 +544,8 @@ class CobrosController extends Controller
             // concepto en el mes (desayunos, comidas, etc.).
             // Ejemplo: 2026-07-01, 2026-07-02, 2026-07-03…
             $prefijo = now()->format('Y-m-');
-            $siguiente = Cargo::where('inscripcion_id', $item['inscripcion_id'])
+            // withTrashed: los cargos eliminados siguen ocupando su periodo (uq_cargo_periodo)
+            $siguiente = Cargo::withTrashed()->where('inscripcion_id', $item['inscripcion_id'])
                 ->where('concepto_id', $item['concepto_id'])
                 ->where('periodo', 'LIKE', $prefijo.'%')
                 ->count() + 1;
@@ -556,17 +558,14 @@ class CobrosController extends Controller
         }
 
         // cargo_unico: reutiliza el cargo del mes si ya existe
-        return Cargo::firstOrCreate(
-            [
-                'inscripcion_id' => $item['inscripcion_id'],
-                'concepto_id' => $item['concepto_id'],
-                'periodo' => now()->format('Y-m'),
-            ],
-            [
-                ...$base,
-                'monto_original' => $monto,
-            ]
-        );
+        $llave = [
+            'inscripcion_id' => $item['inscripcion_id'],
+            'concepto_id' => $item['concepto_id'],
+            'periodo' => now()->format('Y-m'),
+        ];
+
+        return app(CargoService::class)->restaurarEliminado($llave, [...$base, 'monto_original' => $monto])
+            ?? Cargo::firstOrCreate($llave, [...$base, 'monto_original' => $monto]);
     }
 
     /** Crea el registro PagoDetalle y actualiza el estado del cargo asociado. */

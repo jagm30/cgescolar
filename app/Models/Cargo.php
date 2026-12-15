@@ -6,9 +6,12 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Cargo extends Model
 {
+    use SoftDeletes;
+
     protected $table = 'cargo';
 
     public $timestamps = false;
@@ -166,6 +169,11 @@ class Cargo extends Model
     public function generadoPor(): BelongsTo
     {
         return $this->belongsTo(Usuario::class, 'generado_por');
+    }
+
+    public function eliminadoPor(): BelongsTo
+    {
+        return $this->belongsTo(Usuario::class, 'eliminado_por');
     }
 
     /** Detalles de pago que cubren este cargo */

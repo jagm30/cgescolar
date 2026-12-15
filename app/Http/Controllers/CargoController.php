@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\CargoNoEliminableException;
 use App\Models\Alumno;
+use App\Models\AsignacionPlan;
+use App\Models\Auditoria;
 use App\Models\BecaAlumno;
 use App\Models\Cargo;
 use App\Models\CicloEscolar;
-use App\Models\Condonacion;
-use App\Models\CondonacionDetalle;
+use App\Models\Inscripcion;
+use App\Services\CargoService;
 use App\Traits\RespondsWithJson;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -122,43 +125,16 @@ class CargoController extends Controller
     }
 
     /** DELETE /cargos/{id} */
-    public function destroy(int $id): JsonResponse|RedirectResponse
+    public function destroy(int $id, CargoService $service): JsonResponse|RedirectResponse
     {
-        $cargo = Cargo::with(['inscripcion', 'condonacionDetalles'])->findOrFail($id);
+        $cargo = Cargo::with('inscripcion')->findOrFail($id);
         $alumnoId = $cargo->inscripcion->alumno_id;
 
-        if ($cargo->estado_real === 'pagado') {
-            return $this->respuestaError(
-                'No se puede eliminar un cargo con estatus "Pagado". Primero anule los pagos asociados.'
-            );
+        try {
+            $service->eliminar($cargo);
+        } catch (CargoNoEliminableException $e) {
+            return $this->respuestaError($e->getMessage());
         }
-
-        DB::transaction(function () use ($cargo) {
-            // Obtener IDs de condonaciones afectadas antes de borrar los detalles
-            $condonacionIds = $cargo->condonacionDetalles->pluck('condonacion_id')->unique();
-
-            // Eliminar los detalles de condonación ligados a este cargo
-            CondonacionDetalle::where('cargo_id', $cargo->id)->delete();
-
-            // Para cada condonación, eliminarla si quedó sin detalles
-            // o recalcular su monto_total si aún tiene otros detalles
-            foreach ($condonacionIds as $condonacionId) {
-                $condonacion = Condonacion::withCount('detalles')->find($condonacionId);
-
-                if (! $condonacion) {
-                    continue;
-                }
-
-                if ($condonacion->detalles_count === 0) {
-                    $condonacion->delete();
-                } else {
-                    $condonacion->monto_total = $condonacion->detalles()->sum('monto_aplicado');
-                    $condonacion->save();
-                }
-            }
-
-            $cargo->delete();
-        });
 
         return $this->respuestaExito(
             'alumnos.estado-cuenta',
@@ -215,7 +191,8 @@ class CargoController extends Controller
                     // Usar solo los conceptos seleccionados en la asignación
                     foreach ($asignacion->conceptosSeleccionados as $conceptoSeleccionado) {
                         foreach ($periodos as $periodo) {
-                            $existe = Cargo::where('inscripcion_id', $inscripcion->id)
+                            // withTrashed: un cargo eliminado sigue ocupando uq_cargo_periodo
+                            $existe = Cargo::withTrashed()->where('inscripcion_id', $inscripcion->id)
                                 ->where('concepto_id', $conceptoSeleccionado->concepto_id)
                                 ->where('periodo', $periodo['periodo'])
                                 ->exists();

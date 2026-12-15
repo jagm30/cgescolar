@@ -20,6 +20,7 @@ use App\Models\PlanPago;
 use App\Models\PlanPagoConcepto;
 use App\Models\PoliticaDescuento;
 use App\Models\PoliticaRecargo;
+use App\Services\CargoService;
 use App\Traits\RespondsWithJson;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -771,7 +772,8 @@ class PlanPagoController extends Controller
                     ];
 
                     if (! $cargo) {
-                        Cargo::create($payload);
+                        $llave = array_intersect_key($payload, array_flip(['inscripcion_id', 'concepto_id', 'periodo']));
+                        app(CargoService::class)->restaurarEliminado($llave, $payload) ?? Cargo::create($payload);
                         $cargosAfectados++;
 
                         continue;

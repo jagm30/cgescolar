@@ -38,8 +38,12 @@ class PagoDetalle extends Model
         return $this->belongsTo(Pago::class, 'pago_id');
     }
 
+    /**
+     * Incluye cargos eliminados (soft delete) para que los recibos anulados
+     * sigan mostrando el concepto que cubrían.
+     */
     public function cargo(): BelongsTo
     {
-        return $this->belongsTo(Cargo::class, 'cargo_id');
+        return $this->belongsTo(Cargo::class, 'cargo_id')->withTrashed();
     }
 }
