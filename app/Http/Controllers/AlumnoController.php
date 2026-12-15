@@ -53,7 +53,7 @@ class AlumnoController extends Controller
         ])
             // Sin filtro (default) o activo explícito → activos con inscripción en ciclo actual
             ->when(
-                !$request->filled('estado') || $request->estado === 'activo',
+                ! $request->filled('estado') || $request->estado === 'activo',
                 fn ($q) => $q
                     ->where('estado', 'activo')
                     ->whereHas('inscripciones', fn ($q) => $q
@@ -63,7 +63,7 @@ class AlumnoController extends Controller
             )
             // Otros estados (baja_temporal, egresado…) — 'todos' no aplica ningún filtro
             ->when(
-                $request->filled('estado') && !in_array($request->estado, ['activo', 'todos']),
+                $request->filled('estado') && ! in_array($request->estado, ['activo', 'todos']),
                 fn ($q) => $q->where('estado', $request->estado)
             )
             ->when($request->filled('nivel_id'), fn ($q) => $q->whereHas('inscripciones', fn ($q) => $q
@@ -77,11 +77,11 @@ class AlumnoController extends Controller
             ->when($request->filled('buscar'), fn ($q) => $q->busqueda($request->buscar))
             ->when(true, function ($q) use ($request, $cicloId) {
                 $sort = $request->get('sort', 'nombre');
-                $dir  = $request->get('dir') === 'desc' ? 'desc' : 'asc';
+                $dir = $request->get('dir') === 'desc' ? 'desc' : 'asc';
 
                 return match ($sort) {
                     'estado' => $q->orderBy('estado', $dir)
-                                  ->orderBy('ap_paterno')->orderBy('nombre'),
+                        ->orderBy('ap_paterno')->orderBy('nombre'),
                     'nivel_grupo' => $q->orderByRaw("(
                             SELECT CONCAT(
                                 ne.nombre,
@@ -97,7 +97,7 @@ class AlumnoController extends Controller
                               AND i.activo    = 1
                             LIMIT 1
                         ) {$dir}", [$cicloId])
-                                      ->orderBy('ap_paterno')->orderBy('nombre'),
+                        ->orderBy('ap_paterno')->orderBy('nombre'),
                     'plan' => $q->orderByRaw("(
                             SELECT pp.nombre
                             FROM cargo c
@@ -108,7 +108,7 @@ class AlumnoController extends Controller
                               AND pp.ciclo_id = ?
                             LIMIT 1
                         ) {$dir}", [$cicloId])
-                                ->orderBy('ap_paterno')->orderBy('nombre'),
+                        ->orderBy('ap_paterno')->orderBy('nombre'),
                     default => $q->orderBy('ap_paterno', $dir)->orderBy('nombre', $dir),
                 };
             });
@@ -534,10 +534,10 @@ class AlumnoController extends Controller
     public function darBaja(Request $request, int $id): RedirectResponse
     {
         $request->validate([
-            'tipo_baja'        => 'required|in:baja_temporal,baja_definitiva',
+            'tipo_baja' => 'required|in:baja_temporal,baja_definitiva',
             'motivo_categoria' => 'required|in:cambio_escuela,traslado,economico,familiar,salud,conducta,rendimiento,otro',
-            'motivo_detalle'   => 'nullable|string|max:1000',
-            'fecha_baja'       => 'required|date|before_or_equal:today',
+            'motivo_detalle' => 'nullable|string|max:1000',
+            'fecha_baja' => 'required|date|before_or_equal:today',
         ]);
 
         $alumno = Alumno::findOrFail($id);
@@ -548,13 +548,13 @@ class AlumnoController extends Controller
             $alumno->inscripciones()->where('activo', true)->update(['activo' => false]);
 
             HistorialBaja::create([
-                'alumno_id'        => $alumno->id,
-                'ciclo_id'         => $cicloActual?->id,
-                'registrado_por'   => auth()->id(),
-                'tipo'             => $request->tipo_baja,
+                'alumno_id' => $alumno->id,
+                'ciclo_id' => $cicloActual?->id,
+                'registrado_por' => auth()->id(),
+                'tipo' => $request->tipo_baja,
                 'motivo_categoria' => $request->motivo_categoria,
-                'motivo_detalle'   => $request->motivo_detalle,
-                'fecha_baja'       => $request->fecha_baja,
+                'motivo_detalle' => $request->motivo_detalle,
+                'fecha_baja' => $request->fecha_baja,
             ]);
         });
 
@@ -708,9 +708,9 @@ class AlumnoController extends Controller
     public function reporteCumpleaneros(Request $request)
     {
         $cicloId = $this->cicloActualId();
-        $ciclo   = CicloEscolar::findOrFail($cicloId);
+        $ciclo = CicloEscolar::findOrFail($cicloId);
         $setting = Setting::first();
-        $mes     = (int) ($request->mes ?? now()->month);
+        $mes = (int) ($request->mes ?? now()->month);
 
         $alumnos = Alumno::with([
             'inscripciones' => fn ($q) => $q
@@ -742,7 +742,7 @@ class AlumnoController extends Controller
         $fotosPorAlumno = $alumnos
             ->filter(fn ($a) => $a->foto_url)
             ->mapWithKeys(fn ($a) => [
-                $a->id => $this->imagenBase64(storage_path('app/public/' . $a->foto_url)),
+                $a->id => $this->imagenBase64(storage_path('app/public/'.$a->foto_url)),
             ]);
 
         if (ob_get_length()) {
@@ -750,14 +750,14 @@ class AlumnoController extends Controller
         }
 
         $pdf = Pdf::loadView('alumnos.reportes.cumpleaneros_pdf', [
-            'alumnos'        => $alumnos,
+            'alumnos' => $alumnos,
             'fotosPorAlumno' => $fotosPorAlumno,
-            'ciclo'          => $ciclo,
-            'mes'            => $mes,
-            'nombreMes'      => $nombreMes,
-            'base64'         => $this->logoBase64($setting),
-            'setting'        => $setting,
-            'filtros'        => $request->only(['nivel_id', 'grupo_id', 'estado', 'buscar']),
+            'ciclo' => $ciclo,
+            'mes' => $mes,
+            'nombreMes' => $nombreMes,
+            'base64' => $this->logoBase64($setting),
+            'setting' => $setting,
+            'filtros' => $request->only(['nivel_id', 'grupo_id', 'estado', 'buscar']),
         ]);
 
         $pdf->setOption('isPhpEnabled', true);
@@ -1073,11 +1073,11 @@ class AlumnoController extends Controller
         $plan = $cargo->asignacion->plan;
 
         if ($vencido) {
-            $mesesRetraso   = (int) $cargo->fecha_vencimiento->diffInMonths($hoyFecha) + 1;
-            $pr             = $plan->politicasRecargo->firstWhere('activo', true);
+            $mesesRetraso = (int) $cargo->fecha_vencimiento->diffInMonths($hoyFecha) + 1;
+            $pr = $plan->politicasRecargo->firstWhere('activo', true);
             $mesVencimiento = $cargo->fecha_vencimiento->month;
-            $mesExento      = $pr && ! $pr->aplicaEnMes($mesVencimiento);
-            $recargo        = ($pr && ! $mesExento) ? $pr->calcular($saldoBase, $mesesRetraso) : 0.0;
+            $mesExento = $pr && ! $pr->aplicaEnMes($mesVencimiento);
+            $recargo = ($pr && ! $mesExento) ? $pr->calcular($saldoBase, $mesesRetraso) : 0.0;
 
             return [0.0, $recargo, $mesesRetraso, $mesExento];
         }
@@ -1201,7 +1201,8 @@ class AlumnoController extends Controller
     {
         $alumno = Alumno::findOrFail($alumno);
 
-        $tieneCargos = Cargo::where(function ($q) use ($alumno): void {
+        // withTrashed: los cargos eliminados siguen ligados a la inscripción por llave foránea
+        $tieneCargos = Cargo::withTrashed()->where(function ($q) use ($alumno): void {
             $q->whereHas('inscripcion', fn ($q) => $q->where('alumno_id', $alumno->id))
                 ->orWhereHas('asignacion', fn ($q) => $q->where('alumno_id', $alumno->id));
         })->exists();
@@ -1264,7 +1265,7 @@ class AlumnoController extends Controller
     /** GET /alumnos/verificar-curp?curp=XXX[&exclude_id=N] */
     public function verificarCurp(Request $request): JsonResponse
     {
-        $curp      = strtoupper(trim($request->query('curp', '')));
+        $curp = strtoupper(trim($request->query('curp', '')));
         $excludeId = (int) $request->query('exclude_id', 0);
 
         $alumno = Alumno::where('curp', $curp)
@@ -1272,15 +1273,15 @@ class AlumnoController extends Controller
             ->select('id', 'nombre', 'ap_paterno', 'ap_materno', 'matricula')
             ->first();
 
-        if (!$alumno) {
+        if (! $alumno) {
             return response()->json(['existe' => false]);
         }
 
         return response()->json([
-            'existe'          => true,
+            'existe' => true,
             'nombre_completo' => trim("{$alumno->ap_paterno} {$alumno->ap_materno} {$alumno->nombre}"),
-            'matricula'       => $alumno->matricula,
-            'url'             => route('alumnos.show', $alumno->id),
+            'matricula' => $alumno->matricula,
+            'url' => route('alumnos.show', $alumno->id),
         ]);
     }
 }
