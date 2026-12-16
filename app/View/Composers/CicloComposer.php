@@ -24,8 +24,10 @@ class CicloComposer
 
         $usuario = auth()->user();
 
-        // Ciclos disponibles para el selector
-        $ciclosDisponibles = CicloEscolar::orderByDesc('fecha_inicio')->get();
+        // Ciclos disponibles para el selector (solo activos y en configuración)
+        $ciclosDisponibles = CicloEscolar::whereIn('estado', ['activo', 'configuracion'])
+            ->orderByDesc('fecha_inicio')
+            ->get();
 
         // Ciclo actual del usuario:
         // — Si ya eligió uno → ese
