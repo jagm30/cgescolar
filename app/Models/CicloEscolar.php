@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class CicloEscolar extends Model
 {
     protected $table = 'ciclo_escolar';
+
     public $timestamps = false;
 
     protected $fillable = [
@@ -19,8 +20,8 @@ class CicloEscolar extends Model
 
     protected $casts = [
         'fecha_inicio' => 'date',
-        'fecha_fin'    => 'date',
-        'creado_at'    => 'datetime',
+        'fecha_fin' => 'date',
+        'creado_at' => 'datetime',
     ];
 
     // ── Scopes ──────────────────────────────────────────
@@ -33,6 +34,14 @@ class CicloEscolar extends Model
     public function scopeCerrado($query)
     {
         return $query->where('estado', 'cerrado');
+    }
+
+    // ── Helpers ─────────────────────────────────────────
+
+    /** Indica si el ciclo es vigente (inscripción regular) y no uno en configuración o cerrado. */
+    public function estaActivo(): bool
+    {
+        return $this->estado === 'activo';
     }
 
     // ── Relaciones ───────────────────────────────────────

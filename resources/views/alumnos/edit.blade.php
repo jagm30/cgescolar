@@ -516,6 +516,9 @@
                                     </option>
                                 @endforeach
                             </select>
+                            <span class="help-block" style="font-size:11px;">
+                                Un ciclo en configuración se registra como reinscripción anticipada; la inscripción del ciclo actual se conserva.
+                            </span>
                             @error('ciclo_id')
                                 <span class="help-block"><i class="fa fa-exclamation-circle"></i>
                                     {{ $message }}</span>

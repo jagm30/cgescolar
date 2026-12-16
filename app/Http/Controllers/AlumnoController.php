@@ -23,6 +23,7 @@ use App\Models\NivelEscolar;
 use App\Models\Prospecto;
 use App\Models\Setting;
 use App\Services\AlumnosExcelExport;
+use App\Services\InscripcionService;
 use App\Traits\RespondsWithJson;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
@@ -305,7 +306,7 @@ class AlumnoController extends Controller
     }
 
     /** PUT /alumnos/{id} */
-    public function update(UpdateAlumnoRequest $request, int $id): RedirectResponse|JsonResponse
+    public function update(UpdateAlumnoRequest $request, int $id, InscripcionService $inscripcionService): RedirectResponse|JsonResponse
     {
         $alumno = Alumno::findOrFail($id);
         $anterior = $alumno->toArray();
@@ -337,22 +338,7 @@ class AlumnoController extends Controller
         }
 
         if ($cicloId) {
-            $inscActiva = $alumno->inscripciones()
-                ->where('activo', true)
-                ->where('tipo', TipoInscripcion::Regular)
-                ->latest('id')
-                ->first();
-
-            if ($inscActiva) {
-                if ((int) $inscActiva->ciclo_id === (int) $cicloId) {
-                    $inscActiva->update(['grupo_id' => $grupoId ?: null]);
-                } else {
-                    $inscActiva->update(['activo' => false]);
-                    $this->crearInscripcionRegular($alumno->id, (int) $cicloId, $grupoId);
-                }
-            } else {
-                $this->crearInscripcionRegular($alumno->id, (int) $cicloId, $grupoId);
-            }
+            $inscripcionService->asignarCiclo($alumno, (int) $cicloId, $grupoId ? (int) $grupoId : null);
 
             // Si estaba de baja y se le asigna inscripción, reactivarlo
             if (in_array($alumno->estado, ['baja_temporal', 'baja_definitiva'])) {

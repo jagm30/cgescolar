@@ -10,9 +10,11 @@ use App\Models\Grupo;
 use App\Models\Inscripcion;
 use App\Models\NivelEscolar;
 use App\Models\Personal;
+use App\Services\GrupoListaExcelExport;
 use App\Traits\RespondsWithJson;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 
 class GrupoController extends Controller
@@ -109,6 +111,8 @@ class GrupoController extends Controller
                 ]),
         ])->findOrFail($id);
 
+        $grupo->setRelation('inscripciones', $this->sinHistorialDuplicado($grupo->inscripciones));
+
         if (request()->ajax()) {
             return response()->json($grupo);
         }
@@ -135,6 +139,23 @@ class GrupoController extends Controller
             ->get();
 
         return view('grupos.show', compact('grupo', 'gruposDisponibles', 'grados', 'ciclosDisponibles'));
+    }
+
+    /**
+     * Quita las inscripciones inactivas de alumnos que ya tienen una activa en
+     * este mismo grupo, para que no aparezcan dos veces en la lista.
+     */
+    private function sinHistorialDuplicado(Collection $inscripciones): Collection
+    {
+        $alumnosActivos = $inscripciones->where('activo', true)->pluck('alumno_id')->flip();
+
+        // sortByDesc + unique conserva la inscripción inactiva más reciente; sortKeys restaura el orden alfabético
+        return $inscripciones
+            ->reject(fn (Inscripcion $inscripcion) => ! $inscripcion->activo && $alumnosActivos->has($inscripcion->alumno_id))
+            ->sortByDesc('id')
+            ->unique(fn (Inscripcion $inscripcion) => $inscripcion->activo ? 'a'.$inscripcion->id : 'i'.$inscripcion->alumno_id)
+            ->sortKeys()
+            ->values();
     }
 
     /** GET /grupos/grados-por-ciclo?ciclo_id=X */
@@ -586,7 +607,7 @@ class GrupoController extends Controller
     }
 
     /** GET /grupos/{id}/lista-excel */
-    public function listaExcel(int $id, Request $request, \App\Services\GrupoListaExcelExport $export)
+    public function listaExcel(int $id, Request $request, GrupoListaExcelExport $export)
     {
         $grupo = Grupo::with([
             'grado.nivel',
@@ -597,7 +618,7 @@ class GrupoController extends Controller
                 ->with('alumno'),
         ])->findOrFail($id);
 
-        $mes  = (int) $request->get('mes',  now()->month);
+        $mes = (int) $request->get('mes', now()->month);
         $anio = (int) $request->get('anio', now()->year);
 
         return $export->descargar($grupo, $mes, $anio);
