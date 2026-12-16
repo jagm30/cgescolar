@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\MotivoBaja;
 use App\Enums\TipoInscripcion;
+use App\Exceptions\InscripcionInvalidaException;
 use App\Http\Requests\StoreAlumnoRequest;
 use App\Http\Requests\UpdateAlumnoRequest;
 use App\Models\Alumno;
@@ -338,7 +339,11 @@ class AlumnoController extends Controller
         }
 
         if ($cicloId) {
-            $inscripcionService->asignarCiclo($alumno, (int) $cicloId, $grupoId ? (int) $grupoId : null);
+            try {
+                $inscripcionService->asignarCiclo($alumno, (int) $cicloId, $grupoId ? (int) $grupoId : null);
+            } catch (InscripcionInvalidaException $e) {
+                return $this->respuestaError('Los datos del alumno se guardaron, pero la inscripción no se modificó: '.$e->getMessage());
+            }
 
             // Si estaba de baja y se le asigna inscripción, reactivarlo
             if (in_array($alumno->estado, ['baja_temporal', 'baja_definitiva'])) {
@@ -454,7 +459,7 @@ class AlumnoController extends Controller
      * POST /alumnos/{id}/inscripcion-anticipada
      * Registra una inscripción anticipada al ciclo siguiente para un alumno ya inscrito.
      */
-    public function registrarAnticipada(Request $request, int $id): RedirectResponse|JsonResponse
+    public function registrarAnticipada(Request $request, int $id, InscripcionService $service): RedirectResponse|JsonResponse
     {
         $request->validate([
             'ciclo_id' => 'required|exists:ciclo_escolar,id',
@@ -462,33 +467,20 @@ class AlumnoController extends Controller
             'fecha' => 'required|date',
         ]);
 
-        $alumno = Alumno::findOrFail($id);
+        $alumno = Alumno::query()->findOrFail($id);
+        $cicloDestino = CicloEscolar::query()->findOrFail($request->integer('ciclo_id'));
 
-        $yaInscrito = $alumno->inscripciones()
-            ->where('ciclo_id', $request->ciclo_id)
-            ->where('activo', true)
-            ->exists();
-
-        if ($yaInscrito) {
-            return $this->respuestaError('El alumno ya tiene una inscripción activa en el ciclo seleccionado.');
-        }
-
-        $cicloDestino = CicloEscolar::findOrFail($request->ciclo_id);
-
-        if ($cicloDestino->estado === 'activo') {
+        if ($cicloDestino->estaActivo()) {
             return $this->respuestaError('Para inscribir en el ciclo activo usa la inscripción regular.');
         }
 
-        $inscripcion = Inscripcion::create([
-            'alumno_id' => $alumno->id,
-            'ciclo_id' => $request->ciclo_id,
-            'grupo_id' => $request->grupo_id ?: null,
-            'fecha' => $request->fecha,
-            'activo' => true,
-            'tipo' => TipoInscripcion::Anticipada,
-        ]);
+        $grupo = $request->filled('grupo_id') ? Grupo::query()->findOrFail($request->integer('grupo_id')) : null;
 
-        Auditoria::registrar('inscripcion', $inscripcion->id, 'insert', null, $inscripcion->toArray());
+        try {
+            $inscripcion = $service->reinscribir($alumno, $cicloDestino, $grupo, $request->input('fecha'));
+        } catch (InscripcionInvalidaException $e) {
+            return $this->respuestaError($e->getMessage());
+        }
 
         $mensaje = "Inscripción anticipada al ciclo '{$cicloDestino->nombre}' registrada correctamente.";
 

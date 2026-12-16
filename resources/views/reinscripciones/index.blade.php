@@ -1011,8 +1011,12 @@
                    correctamente al grupo <strong>${data.grupo}</strong> del ciclo <strong>${data.ciclo}</strong>.`
                 : 'No se inscribió ningún alumno.';
 
+            const motivosLista = (data.motivos || [])
+                .map(m => `<li>${$('<div>').text(m).html()}</li>`)
+                .join('');
             const omitidosMsj = data.omitidos > 0
-                ? `<br><small style="color:#b45309;">${data.omitidos} omitido${data.omitidos !== 1 ? 's' : ''} (ya inscritos o no encontrados).</small>`
+                ? `<br><small style="color:#b45309;">${data.omitidos} omitido${data.omitidos !== 1 ? 's' : ''}:</small>
+                   <ul style="margin:4px 0 0 18px; color:#b45309; font-size:12px;">${motivosLista}</ul>`
                 : '';
 
             mResultPanel.innerHTML = `

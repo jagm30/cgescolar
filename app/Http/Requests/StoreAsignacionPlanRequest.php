@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\Cargo;
 use App\Models\Grupo;
+use App\Models\Inscripcion;
 use App\Models\PlanPago;
 use Carbon\Carbon;
 use Illuminate\Foundation\Http\FormRequest;
@@ -55,10 +56,12 @@ class StoreAsignacionPlanRequest extends FormRequest
                 $validator->errors()->add('origen', 'Para asignación por nivel solo debe especificar nivel_id.');
             }
 
-            // Nota: la asignación individual NO requiere que el alumno tenga ya una
-            // inscripción activa en el ciclo del plan. Si no la tiene, se le crea
-            // automáticamente una inscripción anticipada al generar los cargos
-            // (ver PlanPagoController::obtenerInscripcionesParaAsignacion).
+            if ($origen === 'individual' && $alumnoId && ! $this->alumnoInscritoEnCiclo((int) $alumnoId, $plan->ciclo_id)) {
+                $validator->errors()->add(
+                    'alumno_id',
+                    "El alumno no está inscrito en el ciclo '{$plan->ciclo?->nombre}' del plan. Reinscríbelo primero (Reinscripciones o su ficha) y después asigna el plan."
+                );
+            }
 
             if ($origen === 'grupo') {
                 $grupo = Grupo::with('grado')->find($grupoId);
@@ -97,7 +100,6 @@ class StoreAsignacionPlanRequest extends FormRequest
                     ->whereIn('estado', ['parcial', 'pagado'])
                     ->whereHas('inscripcion', function ($q) use ($plan, $alumnoId) {
                         $q->where('ciclo_id', $plan->ciclo_id)
-                            ->where('activo', true)
                             ->where('alumno_id', $alumnoId);
                     })
                     ->exists();
@@ -118,6 +120,18 @@ class StoreAsignacionPlanRequest extends FormRequest
                 }
             }
         });
+    }
+
+    /**
+     * Inscripción activa o cerrada: una cerrada permite cobrar adeudos de un ciclo
+     * anterior sin crear inscripciones nuevas.
+     */
+    private function alumnoInscritoEnCiclo(int $alumnoId, int $cicloId): bool
+    {
+        return Inscripcion::query()
+            ->where('alumno_id', $alumnoId)
+            ->where('ciclo_id', $cicloId)
+            ->exists();
     }
 
     /** Calcula los identificadores de período (Y-m) entre dos fechas según la periodicidad. */

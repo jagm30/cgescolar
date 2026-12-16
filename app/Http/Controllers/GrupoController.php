@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\TipoInscripcion;
+use App\Exceptions\InscripcionInvalidaException;
+use App\Http\Requests\PromocionarGrupoRequest;
+use App\Models\Alumno;
 use App\Models\Auditoria;
 use App\Models\CicloEscolar;
 use App\Models\Credencial;
@@ -12,11 +14,12 @@ use App\Models\Inscripcion;
 use App\Models\NivelEscolar;
 use App\Models\Personal;
 use App\Services\GrupoListaExcelExport;
+use App\Services\InscripcionService;
 use App\Traits\RespondsWithJson;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class GrupoController extends Controller
@@ -672,75 +675,48 @@ class GrupoController extends Controller
         return back()->with('success', "¡Estructura migrada! Se crearon $contador salones en el nuevo ciclo.");
     }
 
-    public function promocionarMasivo(Request $request)
+    /**
+     * Promueve alumnos al grupo destino. Cada alumno se procesa por separado:
+     * los que no pueden inscribirse (ya inscritos, sin cupo) se reportan sin
+     * detener al resto.
+     */
+    public function promocionarMasivo(PromocionarGrupoRequest $request, InscripcionService $service): RedirectResponse
     {
-        $request->validate([
-            'inscripciones_ids' => 'required|array',
-            'ciclo_destino_id'  => 'required|exists:ciclo_escolar,id',
-            'grado_destino_id'  => 'required|exists:grado,id',
-            'grupo_destino_id'  => 'required|exists:grupo,id',
-            'grupo_origen_id'   => 'required|exists:grupo,id',
-        ]);
+        $grupoDestino = Grupo::query()->findOrFail($request->integer('grupo_destino_id'));
+        $cicloDestino = CicloEscolar::query()->findOrFail($request->integer('ciclo_destino_id'));
+        $alumnos = Alumno::query()
+            ->whereHas('inscripciones', fn ($q) => $q->whereIn('id', $request->input('inscripciones_ids')))
+            ->get();
 
-        $grupoDestino  = Grupo::findOrFail($request->grupo_destino_id);
-        $cicloDestino  = CicloEscolar::findOrFail($request->ciclo_destino_id);
-        $esAnticipada  = $cicloDestino->estado === 'configuracion';
-        $contador      = 0;
+        $contador = 0;
+        $motivos = [];
 
-        try {
-            DB::transaction(function () use ($request, $grupoDestino, $cicloDestino, $esAnticipada, &$contador) {
-                foreach ($request->inscripciones_ids as $inscripcionId) {
-                    $inscripcionActual = Inscripcion::findOrFail($inscripcionId);
-                    $alumno            = $inscripcionActual->alumno;
-
-                    // Evitar duplicados: saltar si ya tiene inscripción activa en el ciclo destino
-                    $yaInscrito = $alumno->inscripciones()
-                        ->where('ciclo_id', $cicloDestino->id)
-                        ->where('activo', true)
-                        ->exists();
-
-                    if ($yaInscrito) {
-                        continue;
-                    }
-
-                    if ($esAnticipada) {
-                        // Ciclo en configuración → inscripción anticipada, conservar la actual activa
-                        Inscripcion::create([
-                            'alumno_id' => $alumno->id,
-                            'ciclo_id'  => $cicloDestino->id,
-                            'grupo_id'  => $grupoDestino->id,
-                            'fecha'     => now()->toDateString(),
-                            'activo'    => true,
-                            'tipo'      => TipoInscripcion::Anticipada,
-                        ]);
-                    } else {
-                        // Ciclo activo → cerrar inscripción actual y crear regular
-                        $inscripcionActual->update(['activo' => false]);
-
-                        Inscripcion::create([
-                            'alumno_id' => $alumno->id,
-                            'ciclo_id'  => $cicloDestino->id,
-                            'grupo_id'  => $grupoDestino->id,
-                            'fecha'     => now()->toDateString(),
-                            'activo'    => true,
-                            'tipo'      => TipoInscripcion::Regular,
-                        ]);
-
-                        $alumno->update(['estado' => 'activo']);
-                    }
-
-                    $contador++;
-                }
-            });
-
-            $mensaje = $esAnticipada
-                ? "Se registraron {$contador} inscripciones anticipadas al grupo '{$grupoDestino->nombre}' correctamente."
-                : "Se promocionaron {$contador} alumnos al grupo '{$grupoDestino->nombre}' correctamente.";
-
-            return redirect()->route('grupos.show', $request->grupo_origen_id)
-                ->with('success', $mensaje);
-        } catch (\Exception $e) {
-            return back()->with('error', 'Error en base de datos: '.$e->getMessage());
+        foreach ($alumnos as $alumno) {
+            try {
+                $service->reinscribir($alumno, $cicloDestino, $grupoDestino);
+                $contador++;
+            } catch (InscripcionInvalidaException $e) {
+                $motivos[] = $e->getMessage();
+            }
         }
+
+        return redirect()->route('grupos.show', $request->integer('grupo_origen_id'))
+            ->with($contador > 0 ? 'success' : 'error', $this->mensajePromocion($contador, $cicloDestino, $grupoDestino, $motivos));
+    }
+
+    /**
+     * @param  list<string>  $motivos
+     */
+    private function mensajePromocion(int $contador, CicloEscolar $ciclo, Grupo $grupo, array $motivos): string
+    {
+        $mensaje = $ciclo->estaActivo()
+            ? "Se promocionaron {$contador} alumnos al grupo '{$grupo->nombre}' correctamente."
+            : "Se registraron {$contador} inscripciones anticipadas al grupo '{$grupo->nombre}' correctamente.";
+
+        if ($motivos) {
+            $mensaje .= ' Omitidos ('.count($motivos).'): '.implode(' ', $motivos);
+        }
+
+        return $mensaje;
     }
 }
