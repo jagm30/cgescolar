@@ -3,16 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Enums\TipoInscripcion;
+use App\Exceptions\InscripcionInvalidaException;
+use App\Http\Requests\StoreReinscripcionMasivaRequest;
+use App\Http\Requests\StoreReinscripcionRequest;
 use App\Models\Alumno;
-use App\Models\Auditoria;
 use App\Models\CicloEscolar;
 use App\Models\Grado;
 use App\Models\Grupo;
-use App\Models\Inscripcion;
+use App\Services\InscripcionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class ReinscripcionController extends Controller
@@ -82,70 +83,24 @@ class ReinscripcionController extends Controller
     }
 
     /** POST /reinscripciones */
-    public function store(Request $request): RedirectResponse
+    public function store(StoreReinscripcionRequest $request, InscripcionService $service): RedirectResponse
     {
-        $data = $request->validate([
-            'alumno_id' => 'required|exists:alumno,id',
-            'ciclo_id' => 'required|exists:ciclo_escolar,id',
-            'grado_id' => 'required|exists:grado,id',
-            'grupo_id' => 'required|exists:grupo,id',
-        ], [
-            'alumno_id.required' => 'Debes seleccionar un alumno.',
-            'ciclo_id.required' => 'Debes seleccionar el ciclo escolar.',
-            'grado_id.required' => 'Debes seleccionar el grado.',
-            'grupo_id.required' => 'Debes seleccionar el grupo.',
-        ]);
+        $alumno = Alumno::query()->findOrFail($request->integer('alumno_id'));
+        $ciclo = CicloEscolar::query()->findOrFail($request->integer('ciclo_id'));
+        $grupo = Grupo::query()->with('grado.nivel')->findOrFail($request->integer('grupo_id'));
 
-        $alumno = Alumno::findOrFail($data['alumno_id']);
-        $ciclo = CicloEscolar::findOrFail($data['ciclo_id']);
-        $grupo = Grupo::with('grado.nivel')->findOrFail($data['grupo_id']);
-
-        // Validar que el grupo pertenezca al ciclo y grado seleccionados
-        if ((int) $grupo->ciclo_id !== (int) $data['ciclo_id'] ||
-            (int) $grupo->grado_id !== (int) $data['grado_id']) {
-            return back()->withInput()->with('error', 'El grupo seleccionado no corresponde al ciclo y grado indicados.');
+        try {
+            $inscripcion = $service->reinscribir($alumno, $ciclo, $grupo);
+        } catch (InscripcionInvalidaException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
         }
 
-        // Validar que no exista ya una inscripción activa en ese ciclo
-        $yaInscrito = $alumno->inscripciones()
-            ->where('ciclo_id', $data['ciclo_id'])
-            ->where('activo', true)
-            ->exists();
-
-        if ($yaInscrito) {
-            return back()->withInput()->with('error',
-                "El alumno {$alumno->nombre} {$alumno->ap_paterno} ya tiene una inscripción activa en el ciclo '{$ciclo->nombre}'."
-            );
-        }
-
-        DB::transaction(function () use ($data, $alumno) {
-            $inscripcion = Inscripcion::create([
-                'alumno_id' => $alumno->id,
-                'ciclo_id' => $data['ciclo_id'],
-                'grupo_id' => $data['grupo_id'],
-                'fecha' => now()->toDateString(),
-                'activo' => true,
-                'tipo' => TipoInscripcion::Regular,
-            ]);
-
-            // Reactivar alumno si estaba de baja
-            if (in_array($alumno->estado, ['baja_temporal', 'baja_definitiva', 'egresado'])) {
-                $alumno->update(['estado' => 'activo', 'fecha_baja' => null]);
-
-                $alumno->historialBajas()
-                    ->whereNull('fecha_reactivacion')
-                    ->latest('fecha_baja')
-                    ->first()
-                    ?->update(['fecha_reactivacion' => today()]);
-            }
-
-            Auditoria::registrar('inscripcion', $inscripcion->id, 'insert', null, $inscripcion->toArray());
-        });
+        $tipo = $inscripcion->esAnticipada() ? ' (inscripción anticipada)' : '';
 
         return redirect()
             ->route('reinscripciones.index')
             ->with('success',
-                "Alumno {$alumno->nombre} {$alumno->ap_paterno} reinscrito al ciclo '{$ciclo->nombre}' — {$grupo->nombre_completo}."
+                "Alumno {$alumno->nombre} {$alumno->ap_paterno} reinscrito al ciclo '{$ciclo->nombre}' — {$grupo->nombre_completo}{$tipo}."
             );
     }
 
@@ -185,78 +140,28 @@ class ReinscripcionController extends Controller
     }
 
     /** POST /reinscripciones/masiva — AJAX */
-    public function storeMasiva(Request $request): JsonResponse
+    public function storeMasiva(StoreReinscripcionMasivaRequest $request, InscripcionService $service): JsonResponse
     {
-        $data = $request->validate([
-            'alumno_ids' => 'required|array|min:1',
-            'alumno_ids.*' => 'integer|exists:alumno,id',
-            'ciclo_id' => 'required|exists:ciclo_escolar,id',
-            'grado_id' => 'required|exists:grado,id',
-            'grupo_id' => 'required|exists:grupo,id',
-        ], [
-            'alumno_ids.required' => 'Debes seleccionar al menos un alumno.',
-            'alumno_ids.min' => 'Debes seleccionar al menos un alumno.',
-        ]);
-
-        $ciclo = CicloEscolar::findOrFail($data['ciclo_id']);
-        $grupo = Grupo::with('grado.nivel')->findOrFail($data['grupo_id']);
-
-        if ((int) $grupo->ciclo_id !== (int) $data['ciclo_id'] ||
-            (int) $grupo->grado_id !== (int) $data['grado_id']) {
-            return response()->json(['message' => 'El grupo no corresponde al ciclo y grado indicados.'], 422);
-        }
+        $ciclo = CicloEscolar::query()->findOrFail($request->integer('ciclo_id'));
+        $grupo = Grupo::query()->with('grado.nivel')->findOrFail($request->integer('grupo_id'));
+        $alumnos = Alumno::query()->whereIn('id', $request->input('alumno_ids'))->get();
 
         $inscritos = 0;
-        $omitidos = 0;
+        $motivos = [];
 
-        foreach ($data['alumno_ids'] as $alumnoId) {
-            $alumno = Alumno::find($alumnoId);
-            if (! $alumno) {
-                $omitidos++;
-
-                continue;
+        foreach ($alumnos as $alumno) {
+            try {
+                $service->reinscribir($alumno, $ciclo, $grupo);
+                $inscritos++;
+            } catch (InscripcionInvalidaException $e) {
+                $motivos[] = $e->getMessage();
             }
-
-            $yaInscrito = $alumno->inscripciones()
-                ->where('ciclo_id', $data['ciclo_id'])
-                ->where('activo', true)
-                ->exists();
-
-            if ($yaInscrito) {
-                $omitidos++;
-
-                continue;
-            }
-
-            DB::transaction(function () use ($data, $alumno) {
-                $inscripcion = Inscripcion::create([
-                    'alumno_id' => $alumno->id,
-                    'ciclo_id' => $data['ciclo_id'],
-                    'grupo_id' => $data['grupo_id'],
-                    'fecha' => now()->toDateString(),
-                    'activo' => true,
-                    'tipo' => TipoInscripcion::Regular,
-                ]);
-
-                if (in_array($alumno->estado, ['baja_temporal', 'baja_definitiva', 'egresado'])) {
-                    $alumno->update(['estado' => 'activo', 'fecha_baja' => null]);
-
-                    $alumno->historialBajas()
-                        ->whereNull('fecha_reactivacion')
-                        ->latest('fecha_baja')
-                        ->first()
-                        ?->update(['fecha_reactivacion' => today()]);
-                }
-
-                Auditoria::registrar('inscripcion', $inscripcion->id, 'insert', null, $inscripcion->toArray());
-            });
-
-            $inscritos++;
         }
 
         return response()->json([
             'inscritos' => $inscritos,
-            'omitidos' => $omitidos,
+            'omitidos' => count($motivos),
+            'motivos' => $motivos,
             'grupo' => $grupo->nombre_completo,
             'ciclo' => $ciclo->nombre,
         ]);

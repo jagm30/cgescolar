@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\TipoInscripcion;
 use App\Http\Requests\StoreAsignacionPlanRequest;
 use App\Http\Requests\StorePlanPagoRequest;
 use App\Models\Alumno;
@@ -26,6 +25,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class PlanPagoController extends Controller
@@ -803,40 +803,34 @@ class PlanPagoController extends Controller
         ];
     }
 
-    private function obtenerInscripcionesParaAsignacion(AsignacionPlan $asignacion)
+    /**
+     * Inscripciones del ciclo del plan que recibirán los cargos.
+     *
+     * Nunca crea inscripciones: la asignación individual exige que el alumno ya
+     * esté inscrito en el ciclo del plan (ver StoreAsignacionPlanRequest). Si su
+     * inscripción de ese ciclo ya está cerrada (p. ej. adeudos de un ciclo
+     * anterior), los cargos se ligan a ella en lugar de inventar otra.
+     */
+    private function obtenerInscripcionesParaAsignacion(AsignacionPlan $asignacion): Collection
     {
         $cicloId = $asignacion->plan->ciclo_id;
 
-        // Para asignaciones individuales: si el alumno aún no tiene inscripción
-        // activa en el ciclo del plan, crear una inscripción anticipada
-        // automáticamente para que el cargo quede correctamente vinculado al
-        // ciclo (la asignación no requiere que el alumno ya esté inscrito).
         if ($asignacion->origen === 'individual') {
-            $tieneInscripcion = Inscripcion::where('alumno_id', $asignacion->alumno_id)
+            return Inscripcion::query()
+                ->with('alumno')
                 ->where('ciclo_id', $cicloId)
-                ->where('activo', true)
-                ->exists();
-
-            if (! $tieneInscripcion) {
-                Inscripcion::create([
-                    'alumno_id' => $asignacion->alumno_id,
-                    'ciclo_id' => $cicloId,
-                    'grupo_id' => null,
-                    'fecha' => now()->toDateString(),
-                    'activo' => true,
-                    'tipo' => TipoInscripcion::Anticipada,
-                ]);
-            }
+                ->where('alumno_id', $asignacion->alumno_id)
+                ->orderByDesc('activo')
+                ->orderByRaw('grupo_id IS NULL')
+                ->latest('id')
+                ->limit(1)
+                ->get();
         }
 
         return Inscripcion::query()
             ->with('alumno')
             ->where('ciclo_id', $cicloId)
             ->where('activo', true)
-            ->when($asignacion->origen === 'individual', fn ($query) => $query
-                ->where('alumno_id', $asignacion->alumno_id)
-                ->orderByRaw('grupo_id IS NULL')
-                ->limit(1))
             ->when($asignacion->origen === 'grupo', fn ($query) => $query->where('grupo_id', $asignacion->grupo_id))
             ->when($asignacion->origen === 'nivel', fn ($query) => $query->whereHas(
                 'grupo.grado',

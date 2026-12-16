@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Inscripcion extends Model
 {
     protected $table = 'inscripcion';
+
     public $timestamps = false;
 
     protected $fillable = [
@@ -21,12 +22,15 @@ class Inscripcion extends Model
         'tipo',
     ];
 
+    /** Columna generada que solo existe para el índice único de inscripción activa */
+    protected $hidden = ['activa_unica'];
+
     protected function casts(): array
     {
         return [
-            'fecha'  => 'date',
+            'fecha' => 'date',
             'activo' => 'boolean',
-            'tipo'   => TipoInscripcion::class,
+            'tipo' => TipoInscripcion::class,
         ];
     }
 
@@ -81,6 +85,6 @@ class Inscripcion extends Model
     public function cargosPendientes(): HasMany
     {
         return $this->hasMany(Cargo::class, 'inscripcion_id')
-                    ->whereIn('estado', ['pendiente', 'parcial']);
+            ->whereIn('estado', ['pendiente', 'parcial']);
     }
 }

@@ -415,3 +415,44 @@ test('vuelve a devolver un plan disponible cuando su asignacion ya no tiene carg
 
     expect($ids)->toContain($contexto['plan']->id);
 });
+
+test('asignar un plan individual a un alumno no inscrito en el ciclo del plan se rechaza sin crear inscripciones', function () {
+    $contexto = crearContextoPlanPago();
+    $otroCiclo = CicloEscolar::create([
+        'nombre' => '2027-2028', 'fecha_inicio' => '2027-08-01', 'fecha_fin' => '2028-07-31', 'estado' => 'configuracion',
+    ]);
+    $planNuevo = PlanPago::create([
+        'ciclo_id' => $otroCiclo->id, 'nivel_id' => $contexto['nivel']->id, 'nombre' => 'Plan 2027',
+        'periodicidad' => 'mensual', 'fecha_inicio' => '2027-08-01', 'fecha_fin' => '2027-09-30', 'activo' => true,
+    ]);
+    $planConcepto = PlanPagoConcepto::create(['plan_id' => $planNuevo->id, 'concepto_id' => $contexto['concepto']->id, 'monto' => 1600]);
+
+    $this->actingAs($contexto['admin'])
+        ->post(route('planes.asignar'), [
+            'plan_id' => $planNuevo->id,
+            'origen' => 'individual',
+            'alumno_id' => $contexto['alumno']->id,
+            'conceptos' => [$planConcepto->id],
+        ])
+        ->assertSessionHasErrors('alumno_id');
+
+    expect(Inscripcion::query()->where('ciclo_id', $otroCiclo->id)->exists())->toBeFalse()
+        ->and(AsignacionPlan::query()->where('plan_id', $planNuevo->id)->exists())->toBeFalse();
+});
+
+test('un plan individual de un ciclo anterior liga los cargos a la inscripción cerrada de ese ciclo', function () {
+    $contexto = crearContextoPlanPago();
+    $contexto['inscripcion']->update(['activo' => false]);
+
+    $this->actingAs($contexto['admin'])
+        ->post(route('planes.asignar'), [
+            'plan_id' => $contexto['plan']->id,
+            'origen' => 'individual',
+            'alumno_id' => $contexto['alumno']->id,
+            'conceptos' => [$contexto['planConcepto']->id],
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(Inscripcion::query()->where('alumno_id', $contexto['alumno']->id)->count())->toBe(1)
+        ->and(Cargo::query()->where('inscripcion_id', $contexto['inscripcion']->id)->count())->toBe(2);
+});
