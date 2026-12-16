@@ -252,6 +252,9 @@
             <div class="box-flat">
                 <form id="form-egreso-masivo" action="{{ route('grupos.egresar-todo', $grupo->id) }}" method="POST">
                     @csrf
+                    @php
+                        $totalBajas = $grupo->inscripciones->where('activo', false)->count();
+                    @endphp
                     <div class="box-header-flat">
                         <h3 class="box-title-flat"><i class="fa fa-users"></i> Alumnos del Grupo</h3>
                         <div class="box-tools" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
@@ -277,7 +280,14 @@
                                 </button>
                             @endif
 
-                            {{-- BOTÓN 3: DROPDOWN (Estilizado para coincidir) --}}
+                            {{-- BOTÓN 3: TOGGLE BAJAS --}}
+                            @if ($totalBajas > 0)
+                            <button type="button" id="btn-toggle-bajas" class="btn btn-default btn-sm">
+                                <i class="fa fa-eye-slash"></i> Mostrar bajas <span class="badge" style="background:#e74c3c; color:#fff;">{{ $totalBajas }}</span>
+                            </button>
+                            @endif
+
+                            {{-- BOTÓN 4: DROPDOWN (Estilizado para coincidir) --}}
                             <div class="dropdown">
                                 <button class="btn btn-default btn-sm dropdown-toggle" type="button"
                                     data-toggle="dropdown">
@@ -943,6 +953,23 @@
 
             $(document).on('click', function() {
                 $('.dropdown').removeClass('open');
+            });
+
+            // ── TOGGLE BAJAS ──
+            var bajasVisible = false;
+            $('.tr-inactivo').hide();
+
+            $('#btn-toggle-bajas').on('click', function () {
+                bajasVisible = !bajasVisible;
+                if (bajasVisible) {
+                    $('.tr-inactivo').show();
+                    $(this).html('<i class="fa fa-eye-slash"></i> Ocultar bajas <span class="badge" style="background:#e74c3c; color:#fff;">{{ $totalBajas }}</span>');
+                    $(this).removeClass('btn-default').addClass('btn-danger').css({'background-color':'#fdf2f2','color':'#e74c3c','border-color':'#f5c6cb'});
+                } else {
+                    $('.tr-inactivo').hide();
+                    $(this).html('<i class="fa fa-eye-slash"></i> Mostrar bajas <span class="badge" style="background:#e74c3c; color:#fff;">{{ $totalBajas }}</span>');
+                    $(this).removeClass('btn-danger').addClass('btn-default').css({'background-color':'','color':'','border-color':''});
+                }
             });
 
             // ── MODAL LISTA EXCEL ──
