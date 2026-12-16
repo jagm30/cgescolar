@@ -349,7 +349,7 @@
                                                         title="Ya no pertenece a este grupo"></i>
                                                 @endif
                                             </td>
-                                            <td style="text-align: center; color: #95a5a6;">{{ $index + 1 }}</td>
+                                            <td class="td-numero" style="text-align: center; color: #95a5a6;"></td>
                                             <td><code
                                                     style="background: #f4f7f6; color: #7f8c8d; padding: 3px 6px; border-radius: 4px;">{{ $inscripcion->alumno->matricula }}</code>
                                             </td>
@@ -637,10 +637,10 @@
                     <div class="modal-header" style="background: #2ecc71; color: white; border-radius: 12px 12px 0 0;">
                         <button type="button" class="close" data-dismiss="modal"
                             style="color:white; opacity:1;"><span>&times;</span></button>
-                        <h4 class="modal-title"><b><i class="fa fa-rocket"></i> Promoción de Alumnos</b></h4>
+                        <h4 class="modal-title" id="promocion-modal-titulo"><b><i class="fa fa-rocket"></i> Promoción de Alumnos</b></h4>
                     </div>
                     <div class="modal-body">
-                        <p style="font-size: 15px;">Vas a promover a <b id="contador-promocion">0</b> alumnos del
+                        <p style="font-size: 15px;" id="promocion-modal-desc">Vas a promover a <b id="contador-promocion">0</b> alumnos del
                             <b>{{ $grupo->grado->nivel->nombre }} - {{ $grupo->grado->numero }}°</b> del grupo
                             <b>{{ $grupo->nombre }}</b>.
                         </p>
@@ -654,7 +654,7 @@
                                 <option value="">-- Seleccionar Ciclo --</option>
                                 @foreach ($ciclosDisponibles ?? [] as $cicloD)
                                     @if (in_array($cicloD->estado, ['activo', 'configuracion']) && $cicloD->id > $grupo->ciclo_id)
-                                        <option value="{{ $cicloD->id }}">
+                                        <option value="{{ $cicloD->id }}" data-estado="{{ $cicloD->estado }}">
                                             {{ $cicloD->nombre }}
                                             | {{ $cicloD->estado == 'activo' ? '🟢 Activo' : '⚙️ Configuración' }}
                                         </option>
@@ -681,14 +681,14 @@
                             </select>
                         </div>
 
-                        <div class="alert alert-info" style="border-radius: 8px; font-size: 13px;">
+                        <div id="promocion-modal-alerta" class="alert alert-info" style="border-radius: 8px; font-size: 13px;">
                             <i class="fa fa-info-circle"></i> Esto creará una nueva inscripción para el nuevo ciclo. Los
                             alumnos seguirán estando <b>ACTIVOS</b>.
                         </div>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-default" data-dismiss="modal">Cancelar</button>
-                        <button type="submit" class="btn btn-success"
+                        <button type="submit" id="btn-submit-promocion" class="btn btn-success"
                             style="background: #2ecc71; border: none; font-weight: bold;">Realizar Promoción</button>
                     </div>
                 </form>
@@ -705,26 +705,53 @@
 
             // ── SELECTS ENCADENADOS: Ciclo → Grado → Grupo ──────────────────────
 
-            // 1. Al cambiar CICLO: carga grados y resetea grupo
+            // 1. Al cambiar CICLO: actualiza modal según estado y carga grados
             $('#select-ciclo-promocion').on('change', function() {
-                const cicloId = $(this).val();
-                const gradoOrigenId = '{{ $grupo->grado_id }}'; // Aquí inyectamos el grado actual
+                const cicloId      = $(this).val();
+                const estado       = $(this).find(':selected').data('estado');
+                const esAnticipada = estado === 'configuracion';
+                const n            = $('#contador-promocion').text();
+                const gradoOrigenId = '{{ $grupo->grado_id }}';
 
                 const $gradoSelect = $('#select-grado-promocion');
                 const $grupoSelect = $('#select-grupo-promocion');
 
-                // Resetear selects dependientes
-                $grupoSelect.html('<option value="">-- Primero selecciona un grado --</option>').prop(
-                    'disabled', true);
-                $gradoSelect.html('<option value="">-- Cargando grados... --</option>').prop('disabled',
-                    true);
+                // ── Actualizar textos del modal según tipo de operación ──
+                if (esAnticipada) {
+                    $('#promocion-modal-titulo').html('<b><i class="fa fa-clock-o"></i> Inscripción Anticipada</b>');
+                    $('#promocion-modal-desc').html(
+                        'Se registrará una <b>inscripción anticipada</b> para <b>' + n + '</b> alumnos del ' +
+                        '<b>{{ $grupo->grado->nivel->nombre }} - {{ $grupo->grado->numero }}°</b> grupo <b>{{ $grupo->nombre }}</b>. ' +
+                        'Su inscripción actual <b>se conserva activa</b>.'
+                    );
+                    $('#promocion-modal-alerta')
+                        .removeClass('alert-info').addClass('alert-warning')
+                        .html('<i class="fa fa-exclamation-triangle"></i> El ciclo destino está en <b>configuración</b>. ' +
+                              'Se creará una inscripción <b>anticipada</b> y los alumnos permanecerán activos en su grupo actual.');
+                    $('#btn-submit-promocion').text('Registrar Anticipada').css('background', '#f39c12');
+                    $('#promocion-modal-titulo').closest('.modal-header').css('background', '#f39c12');
+                } else {
+                    $('#promocion-modal-titulo').html('<b><i class="fa fa-rocket"></i> Promoción de Alumnos</b>');
+                    $('#promocion-modal-desc').html(
+                        'Vas a promover a <b>' + n + '</b> alumnos del ' +
+                        '<b>{{ $grupo->grado->nivel->nombre }} - {{ $grupo->grado->numero }}°</b> del grupo <b>{{ $grupo->nombre }}</b>.'
+                    );
+                    $('#promocion-modal-alerta')
+                        .removeClass('alert-warning').addClass('alert-info')
+                        .html('<i class="fa fa-info-circle"></i> Esto creará una nueva inscripción para el nuevo ciclo. Los alumnos seguirán estando <b>ACTIVOS</b>.');
+                    $('#btn-submit-promocion').text('Realizar Promoción').css('background', '#2ecc71');
+                    $('#promocion-modal-titulo').closest('.modal-header').css('background', '#2ecc71');
+                }
+
+                // ── Resetear selects dependientes y cargar grados ──
+                $grupoSelect.html('<option value="">-- Primero selecciona un grado --</option>').prop('disabled', true);
+                $gradoSelect.html('<option value="">-- Cargando grados... --</option>').prop('disabled', true);
 
                 if (!cicloId) {
                     $gradoSelect.html('<option value="">-- Primero selecciona un ciclo --</option>');
                     return;
                 }
 
-                // Llamada AJAX para obtener grados filtrados
                 $.getJSON('{{ route('grupos.gradosPorCiclo') }}', {
                         ciclo_id: cicloId,
                         grado_origen_id: gradoOrigenId
@@ -736,8 +763,7 @@
                             return;
                         }
                         grados.forEach(function(gr) {
-                            $gradoSelect.append(
-                                `<option value="${gr.id}">${gr.label}</option>`);
+                            $gradoSelect.append(`<option value="${gr.id}">${gr.label}</option>`);
                         });
                         $gradoSelect.prop('disabled', false);
                     })
@@ -955,9 +981,18 @@
                 $('.dropdown').removeClass('open');
             });
 
+            // ── NUMERACIÓN CONSECUTIVA (solo filas visibles) ──
+            function renumerarFilas() {
+                var n = 1;
+                $('tbody tr:visible .td-numero').each(function () {
+                    $(this).text(n++);
+                });
+            }
+
             // ── TOGGLE BAJAS ──
             var bajasVisible = false;
             $('.tr-inactivo').hide();
+            renumerarFilas();
 
             $('#btn-toggle-bajas').on('click', function () {
                 bajasVisible = !bajasVisible;
@@ -970,6 +1005,7 @@
                     $(this).html('<i class="fa fa-eye-slash"></i> Mostrar bajas <span class="badge" style="background:#e74c3c; color:#fff;">{{ $totalBajas }}</span>');
                     $(this).removeClass('btn-danger').addClass('btn-default').css({'background-color':'','color':'','border-color':''});
                 }
+                renumerarFilas();
             });
 
             // ── MODAL LISTA EXCEL ──

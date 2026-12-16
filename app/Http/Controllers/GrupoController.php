@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\TipoInscripcion;
 use App\Models\Auditoria;
 use App\Models\CicloEscolar;
 use App\Models\Credencial;
@@ -15,6 +16,7 @@ use App\Traits\RespondsWithJson;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class GrupoController extends Controller
@@ -674,44 +676,69 @@ class GrupoController extends Controller
     {
         $request->validate([
             'inscripciones_ids' => 'required|array',
-            'ciclo_destino_id' => 'required|exists:ciclo_escolar,id',
-            'grado_destino_id' => 'required|exists:grado,id',
-            'grupo_destino_id' => 'required|exists:grupo,id',   // ← ahora viene del select
-            'grupo_origen_id' => 'required|exists:grupo,id',
+            'ciclo_destino_id'  => 'required|exists:ciclo_escolar,id',
+            'grado_destino_id'  => 'required|exists:grado,id',
+            'grupo_destino_id'  => 'required|exists:grupo,id',
+            'grupo_origen_id'   => 'required|exists:grupo,id',
         ]);
 
-        $grupoDestino = Grupo::findOrFail($request->grupo_destino_id);
-        $contador = 0;
+        $grupoDestino  = Grupo::findOrFail($request->grupo_destino_id);
+        $cicloDestino  = CicloEscolar::findOrFail($request->ciclo_destino_id);
+        $esAnticipada  = $cicloDestino->estado === 'configuracion';
+        $contador      = 0;
 
         try {
-            \DB::transaction(function () use ($request, $grupoDestino, &$contador) {
+            DB::transaction(function () use ($request, $grupoDestino, $cicloDestino, $esAnticipada, &$contador) {
                 foreach ($request->inscripciones_ids as $inscripcionId) {
                     $inscripcionActual = Inscripcion::findOrFail($inscripcionId);
-                    $alumno = $inscripcionActual->alumno;
+                    $alumno            = $inscripcionActual->alumno;
 
-                    $inscripcionActual->update([
-                        'activo' => false,
-                        'observaciones' => ($inscripcionActual->observaciones ?? '').
-                            " | Promocionado al grupo {$grupoDestino->nombre} ({$grupoDestino->ciclo->nombre})",
-                    ]);
+                    // Evitar duplicados: saltar si ya tiene inscripción activa en el ciclo destino
+                    $yaInscrito = $alumno->inscripciones()
+                        ->where('ciclo_id', $cicloDestino->id)
+                        ->where('activo', true)
+                        ->exists();
 
-                    Inscripcion::create([
-                        'alumno_id' => $alumno->id,
-                        'ciclo_id' => $request->ciclo_destino_id,
-                        'grado_id' => $request->grado_destino_id,
-                        'grupo_id' => $grupoDestino->id,
-                        'fecha' => now()->format('Y-m-d'),
-                        'activo' => true,
-                        'estado' => 'inscrito',
-                    ]);
+                    if ($yaInscrito) {
+                        continue;
+                    }
 
-                    $alumno->update(['estado' => 'activo']);
+                    if ($esAnticipada) {
+                        // Ciclo en configuración → inscripción anticipada, conservar la actual activa
+                        Inscripcion::create([
+                            'alumno_id' => $alumno->id,
+                            'ciclo_id'  => $cicloDestino->id,
+                            'grupo_id'  => $grupoDestino->id,
+                            'fecha'     => now()->toDateString(),
+                            'activo'    => true,
+                            'tipo'      => TipoInscripcion::Anticipada,
+                        ]);
+                    } else {
+                        // Ciclo activo → cerrar inscripción actual y crear regular
+                        $inscripcionActual->update(['activo' => false]);
+
+                        Inscripcion::create([
+                            'alumno_id' => $alumno->id,
+                            'ciclo_id'  => $cicloDestino->id,
+                            'grupo_id'  => $grupoDestino->id,
+                            'fecha'     => now()->toDateString(),
+                            'activo'    => true,
+                            'tipo'      => TipoInscripcion::Regular,
+                        ]);
+
+                        $alumno->update(['estado' => 'activo']);
+                    }
+
                     $contador++;
                 }
             });
 
+            $mensaje = $esAnticipada
+                ? "Se registraron {$contador} inscripciones anticipadas al grupo '{$grupoDestino->nombre}' correctamente."
+                : "Se promocionaron {$contador} alumnos al grupo '{$grupoDestino->nombre}' correctamente.";
+
             return redirect()->route('grupos.show', $request->grupo_origen_id)
-                ->with('success', "Se promocionaron {$contador} alumnos al grupo '{$grupoDestino->nombre}' correctamente.");
+                ->with('success', $mensaje);
         } catch (\Exception $e) {
             return back()->with('error', 'Error en base de datos: '.$e->getMessage());
         }
