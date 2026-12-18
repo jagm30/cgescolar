@@ -25,6 +25,8 @@ use Illuminate\Support\Facades\DB;
  */
 class InscripcionService
 {
+    public function __construct(private BajaService $bajaService) {}
+
     /**
      * Reinscribe al alumno en un ciclo donde aún no tiene inscripción activa
      * y lo reactiva si estaba de baja o egresado.
@@ -81,12 +83,7 @@ class InscripcionService
         }
 
         $alumno->update(['estado' => 'activo', 'fecha_baja' => null]);
-
-        $alumno->historialBajas()
-            ->whereNull('fecha_reactivacion')
-            ->latest('fecha_baja')
-            ->first()
-            ?->update(['fecha_reactivacion' => today()]);
+        $this->bajaService->cerrarBajaAbierta($alumno, today()->toDateString());
     }
 
     private function inscribirEnCiclo(Alumno $alumno, CicloEscolar $ciclo, ?Grupo $grupo, ?string $fecha): Inscripcion

@@ -142,11 +142,17 @@
                 Total bajas: <strong>{{ $bajas->total() }}</strong>
             </div>
             <div class="stat-pill" style="color:#b45309;">
-                Temporales: <strong>{{ $bajas->getCollection()->where('tipo','baja_temporal')->count() }}</strong>
+                Temporales: <strong>{{ $totalTemporales }}</strong>
             </div>
             <div class="stat-pill" style="color:#b91c1c;">
-                Definitivas: <strong>{{ $bajas->getCollection()->where('tipo','baja_definitiva')->count() }}</strong>
+                Definitivas: <strong>{{ $totalDefinitivas }}</strong>
             </div>
+            <a href="{{ route('alumnos.bajas.pdf', request()->only(['buscar','tipo','motivo_categoria','ciclo_id'])) }}"
+               target="_blank"
+               class="btn btn-default btn-sm btn-flat"
+               style="border-radius:20px;margin-left:auto;align-self:center;">
+                <i class="fa fa-file-pdf-o" style="color:#c0392b;"></i> Imprimir PDF
+            </a>
         </div>
 
         {{-- Lista --}}

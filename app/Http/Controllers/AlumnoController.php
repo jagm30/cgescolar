@@ -18,18 +18,19 @@ use App\Models\Credencial;
 use App\Models\DocumentoAlumno;
 use App\Models\Familia;
 use App\Models\Grupo;
-use App\Models\HistorialBaja;
 use App\Models\Inscripcion;
 use App\Models\NivelEscolar;
 use App\Models\Prospecto;
 use App\Models\Setting;
 use App\Services\AlumnosExcelExport;
+use App\Services\BajaService;
 use App\Services\InscripcionService;
 use App\Traits\RespondsWithJson;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -39,6 +40,9 @@ use Illuminate\View\View;
 class AlumnoController extends Controller
 {
     use RespondsWithJson;
+
+    /** Filtros que comparten la pantalla y el PDF del reporte de bajas. */
+    private const FILTROS_BAJAS = ['tipo', 'motivo_categoria', 'ciclo_id', 'buscar'];
 
     /** GET /alumnos */
     public function index(Request $request): View|JsonResponse
@@ -307,8 +311,12 @@ class AlumnoController extends Controller
     }
 
     /** PUT /alumnos/{id} */
-    public function update(UpdateAlumnoRequest $request, int $id, InscripcionService $inscripcionService): RedirectResponse|JsonResponse
-    {
+    public function update(
+        UpdateAlumnoRequest $request,
+        int $id,
+        InscripcionService $inscripcionService,
+        BajaService $bajaService,
+    ): RedirectResponse|JsonResponse {
         $alumno = Alumno::findOrFail($id);
         $anterior = $alumno->toArray();
         $campos = $request->validated();
@@ -325,6 +333,7 @@ class AlumnoController extends Controller
             $campos['foto_url'] = $request->file('foto')->store('alumnos/fotos', 'public');
         }
 
+        $estadoAnterior = $alumno->estado;
         $alumno->update($campos);
 
         foreach ($request->file('fotos_contacto', []) as $contactoId => $fotoFile) {
@@ -338,23 +347,15 @@ class AlumnoController extends Controller
             $contacto->update(['foto_url' => $fotoFile->store('contactos/fotos', 'public')]);
         }
 
-        if ($cicloId) {
-            try {
-                $inscripcionService->asignarCiclo($alumno, (int) $cicloId, $grupoId ? (int) $grupoId : null);
-            } catch (InscripcionInvalidaException $e) {
-                return $this->respuestaError('Los datos del alumno se guardaron, pero la inscripción no se modificó: '.$e->getMessage());
-            }
+        $seDaDeBaja = ! $bajaService->esBaja($estadoAnterior) && $bajaService->esBaja($alumno->estado);
+        $errorInscripcion = ($cicloId && ! $seDaDeBaja)
+            ? $this->asignarCicloDesdeFicha($alumno, (int) $cicloId, $grupoId ? (int) $grupoId : null, $inscripcionService)
+            : null;
 
-            // Si estaba de baja y se le asigna inscripción, reactivarlo
-            if (in_array($alumno->estado, ['baja_temporal', 'baja_definitiva'])) {
-                $alumno->update(['estado' => 'activo', 'fecha_baja' => null]);
+        $bajaService->sincronizarCambioDeEstado($alumno, $estadoAnterior, auth()->id());
 
-                $alumno->historialBajas()
-                    ->whereNull('fecha_reactivacion')
-                    ->latest('fecha_baja')
-                    ->first()
-                    ?->update(['fecha_reactivacion' => today()]);
-            }
+        if ($errorInscripcion) {
+            return $this->respuestaError('Los datos del alumno se guardaron, pero la inscripción no se modificó: '.$errorInscripcion);
         }
 
         Auditoria::registrar('alumno', $alumno->id, 'update', $anterior, $alumno->fresh()->toArray());
@@ -372,6 +373,27 @@ class AlumnoController extends Controller
         }
 
         return $redirect;
+    }
+
+    /**
+     * Inscribe al alumno en el ciclo elegido en su ficha y, si estaba de baja, lo reactiva.
+     * El cierre de la baja en el historial lo hace BajaService al sincronizar el estado.
+     *
+     * @return string|null Mensaje de error si la inscripción no se pudo modificar.
+     */
+    private function asignarCicloDesdeFicha(Alumno $alumno, int $cicloId, ?int $grupoId, InscripcionService $inscripcionService): ?string
+    {
+        try {
+            $inscripcionService->asignarCiclo($alumno, $cicloId, $grupoId);
+        } catch (InscripcionInvalidaException $e) {
+            return $e->getMessage();
+        }
+
+        if (in_array($alumno->estado, BajaService::ESTADOS_BAJA, true)) {
+            $alumno->update(['estado' => 'activo', 'fecha_baja' => null]);
+        }
+
+        return null;
     }
 
     /**
@@ -509,7 +531,7 @@ class AlumnoController extends Controller
     /**
      * PATCH /alumnos/{id}/dar-baja
      */
-    public function darBaja(Request $request, int $id): RedirectResponse
+    public function darBaja(Request $request, int $id, BajaService $bajaService): RedirectResponse
     {
         $request->validate([
             'tipo_baja' => 'required|in:baja_temporal,baja_definitiva',
@@ -519,22 +541,18 @@ class AlumnoController extends Controller
         ]);
 
         $alumno = Alumno::findOrFail($id);
-        $cicloActual = CicloEscolar::where('estado', 'activo')->first();
+        $anterior = $alumno->toArray();
 
-        DB::transaction(function () use ($request, $alumno, $cicloActual) {
-            $alumno->update(['estado' => $request->tipo_baja, 'fecha_baja' => $request->fecha_baja]);
-            $alumno->inscripciones()->where('activo', true)->update(['activo' => false]);
+        $bajaService->registrar(
+            $alumno,
+            $request->tipo_baja,
+            MotivoBaja::from($request->motivo_categoria),
+            $request->motivo_detalle,
+            $request->fecha_baja,
+            auth()->id(),
+        );
 
-            HistorialBaja::create([
-                'alumno_id' => $alumno->id,
-                'ciclo_id' => $cicloActual?->id,
-                'registrado_por' => auth()->id(),
-                'tipo' => $request->tipo_baja,
-                'motivo_categoria' => $request->motivo_categoria,
-                'motivo_detalle' => $request->motivo_detalle,
-                'fecha_baja' => $request->fecha_baja,
-            ]);
-        });
+        Auditoria::registrar('alumno', $alumno->id, 'update', $anterior, $alumno->fresh()->toArray());
 
         return back()->with('success', 'Se registró la baja correctamente en el expediente.');
     }
@@ -543,27 +561,62 @@ class AlumnoController extends Controller
      * GET /alumnos/bajas
      * Reporte de alumnos dados de baja con historial de motivos.
      */
-    public function reporteBajas(Request $request): View
+    public function reporteBajas(Request $request, BajaService $bajaService): View
     {
-        $bajas = HistorialBaja::with(['alumno', 'ciclo', 'registradoPor'])
-            ->whereNull('fecha_reactivacion')
-            ->when($request->filled('tipo'), fn ($q) => $q->where('tipo', $request->tipo))
-            ->when($request->filled('motivo_categoria'), fn ($q) => $q->where('motivo_categoria', $request->motivo_categoria))
-            ->when($request->filled('ciclo_id'), fn ($q) => $q->where('ciclo_id', $request->ciclo_id))
-            ->when($request->filled('buscar'), fn ($q) => $q->whereHas('alumno', fn ($sq) => $sq
-                ->where('nombre', 'like', "%{$request->buscar}%")
-                ->orWhere('ap_paterno', 'like', "%{$request->buscar}%")
-                ->orWhere('ap_materno', 'like', "%{$request->buscar}%")
-                ->orWhere('matricula', 'like', "%{$request->buscar}%")
-            ))
-            ->orderByDesc('fecha_baja')
-            ->paginate(25)
-            ->withQueryString();
+        $consulta = $bajaService->consultaReporte($request->only(self::FILTROS_BAJAS));
 
         return view('alumnos.bajas', [
-            'bajas' => $bajas,
+            'bajas' => (clone $consulta)->paginate(25)->withQueryString(),
+            'totalTemporales' => (clone $consulta)->where('tipo', 'baja_temporal')->count(),
+            'totalDefinitivas' => (clone $consulta)->where('tipo', 'baja_definitiva')->count(),
             'ciclos' => CicloEscolar::orderByDesc('fecha_inicio')->get(),
             'motivos' => MotivoBaja::cases(),
+        ]);
+    }
+
+    /**
+     * GET /alumnos-bajas/pdf
+     * Versión para impresión del reporte de bajas, con los mismos filtros de la pantalla.
+     */
+    public function reporteBajasPdf(Request $request, BajaService $bajaService): Response
+    {
+        $filtros = $request->only(self::FILTROS_BAJAS);
+        $bajas = $bajaService->consultaReporte($filtros)
+            ->with(['alumno.inscripciones.grupo.grado.nivel'])
+            ->get();
+        $setting = Setting::first();
+
+        $pdf = Pdf::loadView('alumnos.reportes.bajas_pdf', [
+            'bajas' => $bajas,
+            'filtros' => $this->describirFiltrosBajas($filtros),
+            'base64' => $this->logoBase64($setting),
+            'setting' => $setting,
+        ]);
+
+        $pdf->setOption('isPhpEnabled', true);
+        $pdf->setOption('isHtml5ParserEnabled', true);
+        $pdf->setPaper('letter', 'landscape');
+
+        return $pdf->stream('Reporte_Bajas_'.now()->format('Y-m-d').'.pdf');
+    }
+
+    /**
+     * Convierte los filtros aplicados en etiquetas legibles para el encabezado del PDF.
+     *
+     * @param  array<string, mixed>  $filtros
+     * @return array<string, string>
+     */
+    private function describirFiltrosBajas(array $filtros): array
+    {
+        return array_filter([
+            'Ciclo' => empty($filtros['ciclo_id']) ? 'Todos los ciclos' : CicloEscolar::query()->whereKey($filtros['ciclo_id'])->value('nombre'),
+            'Tipo' => match ($filtros['tipo'] ?? null) {
+                'baja_temporal' => 'Temporal',
+                'baja_definitiva' => 'Definitiva',
+                default => 'Todos',
+            },
+            'Motivo' => MotivoBaja::tryFrom($filtros['motivo_categoria'] ?? '')?->etiqueta() ?? 'Todos',
+            'Búsqueda' => $filtros['buscar'] ?? null,
         ]);
     }
 

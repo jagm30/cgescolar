@@ -199,6 +199,9 @@ Route::middleware(['auth', 'force.json.on.ajax'])->group(function () {
     Route::get('/alumnos-bajas', [AlumnoController::class, 'reporteBajas'])
         ->middleware('rol:administrador,recepcion,caja,director_seccion')
         ->name('alumnos.bajas');
+    Route::get('/alumnos-bajas/pdf', [AlumnoController::class, 'reporteBajasPdf'])
+        ->middleware('rol:administrador,recepcion,caja,director_seccion')
+        ->name('alumnos.bajas.pdf');
     Route::post('/alumnos/{id}/inscripcion-anticipada', [AlumnoController::class, 'registrarAnticipada'])
         ->middleware('rol:administrador,recepcion,director_seccion')
         ->name('alumnos.inscripcion-anticipada');
