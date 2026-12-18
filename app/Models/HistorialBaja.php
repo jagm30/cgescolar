@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class HistorialBaja extends Model
 {
     protected $table = 'historial_bajas';
+
     public $timestamps = false;
 
     protected $fillable = [
@@ -25,10 +26,10 @@ class HistorialBaja extends Model
     protected function casts(): array
     {
         return [
-            'motivo_categoria'  => MotivoBaja::class,
-            'fecha_baja'        => 'date',
+            'motivo_categoria' => MotivoBaja::class,
+            'fecha_baja' => 'date',
             'fecha_reactivacion' => 'date',
-            'creado_at'         => 'datetime',
+            'creado_at' => 'datetime',
         ];
     }
 
@@ -44,16 +45,29 @@ class HistorialBaja extends Model
 
     public function registradoPor(): BelongsTo
     {
-        return $this->belongsTo(\App\Models\Usuario::class, 'registrado_por');
+        return $this->belongsTo(Usuario::class, 'registrado_por');
+    }
+
+    /**
+     * Grupo en el que estaba el alumno en el ciclo de la baja.
+     * Usa las inscripciones ya cargadas (alumno.inscripciones.grupo) para evitar N+1.
+     */
+    public function grupoEnCiclo(): ?Grupo
+    {
+        return $this->alumno?->inscripciones
+            ->where('ciclo_id', $this->ciclo_id)
+            ->sortByDesc('id')
+            ->first()
+            ?->grupo;
     }
 
     /** Devuelve el tipo como etiqueta legible */
     public function tipoEtiqueta(): string
     {
         return match ($this->tipo) {
-            'baja_temporal'   => 'Temporal',
+            'baja_temporal' => 'Temporal',
             'baja_definitiva' => 'Definitiva',
-            default           => ucfirst($this->tipo),
+            default => ucfirst($this->tipo),
         };
     }
 }
