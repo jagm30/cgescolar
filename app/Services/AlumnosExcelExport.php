@@ -121,16 +121,23 @@ class AlumnosExcelExport
         return Alumno::with([
             'inscripciones' => fn ($q) => $q
                 ->where('ciclo_id', $cicloId)
+                ->where('activo', true)
                 ->with('grupo.grado.nivel'),
             'contactos' => fn ($q) => $q->orderByPivot('orden'),
         ])
+            ->whereHas('inscripciones', fn ($q) => $q
+                ->where('ciclo_id', $cicloId)
+                ->where('activo', true)
+            )
             ->when($request->filled('estado'), fn ($q) => $q->where('estado', $request->estado))
             ->when($request->filled('nivel_id'), fn ($q) => $q->whereHas('inscripciones', fn ($q) => $q
                 ->where('ciclo_id', $cicloId)
+                ->where('activo', true)
                 ->whereHas('grupo.grado', fn ($q) => $q->where('nivel_id', $request->nivel_id))
             ))
             ->when($request->filled('grupo_id'), fn ($q) => $q->whereHas('inscripciones', fn ($q) => $q
                 ->where('ciclo_id', $cicloId)
+                ->where('activo', true)
                 ->where('grupo_id', $request->grupo_id)
             ))
             ->when($request->filled('buscar'), fn ($q) => $q->where(fn ($q) => $q
@@ -207,7 +214,8 @@ class AlumnosExcelExport
         $fila = 4;
 
         foreach ($alumnos as $alumno) {
-            $inscripcion = $alumno->inscripciones->first();
+            // Prefiere la inscripción con grupo asignado (igual que la vista del index)
+            $inscripcion = $alumno->inscripciones->sortByDesc(fn ($i) => $i->grupo_id !== null)->first();
             $grupo       = $inscripcion?->grupo;
             $contacto1   = $alumno->contactos->get(0);
             $contacto2   = $alumno->contactos->get(1);
